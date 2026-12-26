@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
@@ -1311,8 +1312,14 @@ main.empty #hello{margin-bottom:14px}
   };
 })();
 </script>
-<script src="web-boost.js"></script>
-<script src="router.js"></script>
+<script>
+for (const src of ['web-boost.js', 'router.js']) {
+  const s = document.createElement('script');
+  s.src = src;
+  s.onerror = () => s.remove();
+  document.head.appendChild(s);
+}
+</script>
 <script>
 /* إصلاح المعاينة: ذاكرة مؤقتة بدل localStorage المحظور داخل الإطار */
 (() => {
@@ -1589,14 +1596,19 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
     const mine = cover;
     setTimeout(() => { if (cover === mine) hide(); }, max);
   };
-  show(4000);
-  db.auth.getSession().then(async ({ data: { session } }) => {
-    if (session) {
-      const { error } = await db.auth.getUser();
-      if (error && [401, 403].includes(error.status)) await db.auth.signOut({ scope: 'local' });
-    }
+  show(1500);
+  Promise.race([
+    db.auth.getSession().then(async ({ data: { session } }) => {
+      if (session) {
+        const { error } = await db.auth.getUser();
+        if (error && [401, 403].includes(error.status)) await db.auth.signOut({ scope: 'local' });
+      }
+    }),
+    new Promise(r => setTimeout(r, 1500))
+  ]).finally(() => {
     hide();
-  }).catch(hide);
+    if (!$('app').hidden === false && $('login').hidden && $('app').hidden) $('login').hidden = false;
+  });
 
   let wasOut = false;
   db.auth.onAuthStateChange((e, s) => {
