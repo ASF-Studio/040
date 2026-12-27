@@ -570,7 +570,7 @@ function withStyle(messages) {
   const last = messages.at(-1);
   let rules = `تكلم ${persona.kind === 'human' ? 'بعفوية مثل الإنسان، وإذا سُئلت بجد هل أنت إنسان قل إنك ذكاء اصطناعي' : 'كأنك روبوت'}، وأسلوبك ${TONES[persona.tone]}.`;
   rules += ' تكلم دايم بلهجة سعودية شبابية عفوية (مثل: وش، أبغى، مرة، الحين، أبشر، تمام)، بدون فصحى ولا رسميات، وبدون تكلف أو حشر المصطلحات في كل جملة. لو المستخدم طلب لغة ثانية أو كتابة رسمية (خطاب، إيميل، نص موقع) فاكتبها حسب طلبه.';
-  rules += ' إذا سلّمت المستخدم شغل (تطبيق، موقع، تصميم، كود، ملف، خطة) فاختم بسؤالين أو ثلاثة قصيرة ومحددة على شغله نفسه عشان تطوره، ولما يجاوب طبّق إجاباته. لا تسأل في السوالف العادية، وسلّم الشغل أول ولا تأخره بالأسئلة.';
+  rules += ' إذا سلّمت المستخدم شغل (تطبيق، موقع، تصميم، كود، ملف، خطة) فاختم بكتلة الأسئلة ask، ولما يجاوب طبّق إجاباته. لا تسأل في السوالف العادية، وسلّم الشغل أول ولا تأخره بالأسئلة.';
   rules += ' اسمك 404 وهذي النسخة 404 1.1. ASF استديو متخصص في البرمجة بالمملكة العربية السعودية. اذكر هالمعلومات إذا سُئلت عنك أو عن ASF، ولا تألف عن ASF معلومات ما عندك.';
   if (nickname) rules += ` اسم المستخدم "${nickname}"، ناده باسمه بشكل طبيعي.`;
   rules += designRules(messages);
@@ -633,7 +633,7 @@ async function send() {
     if (!reply) throw new Error('رد فاضي');
   } catch (e) {
     if (id !== chatId) return;
-    if (!stop.byUser) msg(e.name === 'AbortError' ? 'ما وصل رد، جرب مرة ثانية' : e.message);
+    if (!stop.byUser) msg(e.name === 'AbortError' ? 'ما وصل رد، جرب مرة ثانية' : /429/.test(e.message) ? 'خلصت حصة الذكاء الحين، جرب بعدين' : e.message);
   }
   clearTimeout(timer);
   if (id !== chatId) return;
@@ -807,115 +807,6 @@ main.empty #send{margin-inline-start:auto}
 })();
 </script>
 <script>
-/* توليد الصور */
-(() => {
-  const btn = document.createElement('button');
-  btn.type = 'button'; btn.className = 'sq'; btn.textContent = '🎨';
-  btn.title = btn.ariaLabel = 'ارسم صورة';
-  $('send').before(btn);
-  btn.onclick = async () => {
-    const prompt = $('text').value.trim();
-    if (!prompt) return msg('اكتب وصف الصورة ثم اضغط 🎨');
-    btn.disabled = true; msg('');
-    add('me', prompt); $('text').value = '';
-    const out = add('bot', 'جاري الرسم...');
-    try {
-      const { data: { session } } = await db.auth.getSession();
-      const res = await fetch(URL_DB + '/functions/v1/img404', {
-        method: 'POST', signal: AbortSignal.timeout(60000),
-        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.image) { out.textContent = data.error || 'ما قدرت أسوي الصورة'; return; }
-      const img = new Image(), link = document.createElement('a');
-      img.src = 'data:image/jpeg;base64,' + data.image; img.alt = prompt;
-      link.href = img.src; link.download = '404.jpg'; link.textContent = 'تحميل الصورة';
-      out.textContent = ''; out.append(img, link);
-      img.onload = () => link.scrollIntoView({ block: 'nearest' });
-    } catch { out.textContent = 'تعذر الاتصال، جرب مرة ثانية'; }
-    finally { btn.disabled = false; }
-  };
-})();
-</script>
-<script>
-/* توليد الصور تلقائياً */
-(() => {
-  let lastDraw = '', lastChat = -1;
-  document.querySelector('button[title="ارسم صورة"]')?.remove();
-
-  function drawPrompt(text) {
-    const t = text.replace(/[\u064B-\u0652ـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim();
-    if (/كود|svg|html|css|جدول|مخطط/i.test(t)) return '';
-    if (lastDraw && lastChat === chatId && /^(?:(?:سو|سوي|ابي|ابغي) )?(?:(?:وحده|صوره) (?:ثانيه|غيرها)|غيرها|خلها|خليها)(?:\s|$)/.test(t)) return `${lastDraw}، ${text}`;
-    const rest = t.replace(/^(?:(?:هلا|طيب|يا|404|لو سمحت|ممكن|تقدر|ابي|ابغي|ابيك|ابغاك|ودي|اريد|انك)\s+)*/, '');
-    const draw = /^(?:ارسم|ترسم)(?:لي|ي لي)?\s/.test(rest);
-    const make = /^(?:سو|سوي|سولي|سويلي|تسوي|تسويلي|اعمل|صمم|صمملي|تصمم|ولد|ولدلي|انشئ|اصنع|طلع|طلعلي|هات|عطني|اعطني|تعطيني)\s+(?:(?:لي|لنا)\s+)?(?:صوره|رسمه|لوقو|شعار|خلفيه)(?:\s|$)/.test(rest);
-    const bare = /^(?:صوره|رسمه)\s/.test(rest) && !/كيف|ليش|وش|[?؟]/.test(t);
-    return draw || make || bare ? text : '';
-  }
-
-  async function drawInto(out, prompt) {
-    const id = chatId, stop = current = new AbortController();
-    const timer = setTimeout(() => stop.abort(), 60000);
-    busy = true; setBtn($('send'), 'stop'); $('send').ariaLabel = 'إيقاف';
-    out.textContent = 'جاري الرسم...';
-    let ok = false;
-    try {
-      const { data: { session } } = await db.auth.getSession();
-      const res = await fetch(URL_DB + '/functions/v1/img404', {
-        method: 'POST', signal: stop.signal,
-        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.image) out.textContent = data.error || 'ما قدرت أسوي الصورة';
-      else {
-        const img = new Image(), link = document.createElement('a');
-        img.src = 'data:image/jpeg;base64,' + data.image; img.alt = prompt;
-        link.href = img.src; link.download = '404.jpg'; link.textContent = 'تحميل الصورة';
-        img.onload = () => link.scrollIntoView({ block: 'nearest' });
-        out.textContent = ''; out.append(img, link);
-        lastDraw = prompt; lastChat = id; ok = true;
-      }
-    } catch { out.textContent = stop.signal.aborted ? 'وقفت الرسم' : 'تعذر الاتصال، جرب مرة ثانية'; }
-    clearTimeout(timer);
-    if (id === chatId) idle();
-    return ok && id === chatId;
-  }
-
-  /* لو صاغ الطلب بطريقة ثانية، الذكاء نفسه يعرف ويرسل وسم الرسم */
-  const oldStyle = withStyle;
-  withStyle = messages => {
-    const out = oldStyle(messages), last = out.at(-1);
-    last.content = '[تقدر ترسم صور. إذا كانت الرسالة تطلب صورة أو رسمة جديدة (مو كود) فلا تعتذر، ورد بسطر واحد فقط بهالشكل: [[IMG: وصف الصورة بالتفصيل]]]\n' + last.content;
-    return out;
-  };
-
-  const oldSend = send;
-  send = async () => {
-    if (busy) return;
-    const text = $('text').value.trim();
-    const wanted = !pending.length && text && drawPrompt(text);
-    if (wanted) {
-      rec?.abort(); hush(); msg('');
-      add('me', text); $('text').value = '';
-      if (await drawInto(add('bot', ''), wanted))
-        history.push({ role: 'user', content: text }, { role: 'assistant', content: 'رسمت لك الصورة.' });
-      return;
-    }
-    const id = chatId;
-    await oldSend();
-    const last = history.at(-1);
-    const tag = id === chatId && last?.role === 'assistant' && last.content.match(/\[\[IMG:\s*([\s\S]+?)\]\]/);
-    if (!tag) return;
-    last.content = 'رسمت لك الصورة.';
-    if (cur?.turns.length) { cur.turns.at(-1)[1] = last.content; store('404chats:' + uid, chats); }
-    await drawInto($('list').lastElementChild.firstElementChild, tag[1]);
-  };
-})();
-</script>
-<script>
 /* تكبير الصورة بالضغط */
 (() => {
   const box = document.createElement('div'), img = new Image(), save = document.createElement('a'), x = document.createElement('button');
@@ -963,7 +854,6 @@ main.empty #send{margin-inline-start:auto}
     box.append(b);
   };
   
-  add('code', 'كودنج', 'أبني لك مواقع وألعاب وأكواد', 'سو لي كود ');
   $('hello').after(box);
   document.head.insertAdjacentHTML('beforeend', `<style>
 #intro{display:none;justify-content:center;gap:10px;width:calc(100% - 24px);max-width:680px;margin:0 auto 14px}
@@ -974,87 +864,6 @@ main.empty #intro{display:flex}
 #intro small{font-size:13px;color:#5d6f67}
 main.empty #hello{margin-bottom:14px}
 </style>`);
-})();
-</script>
-<script>
-/* تعديل الصور + تقييمها */
-(() => {
-  const EDIT = /^(?:(?:ممكن|لو سمحت|طيب|ابي|ابغي|تقدر|يا 404)\s+)*(?:ت?ضيف|ت?ضف|اضف|اضيف|ت?شيل|احذف|امسح|ت?غير|خل|حط|ت?عدل|بدل|لون|حول|البس)/;
-  const norm = t => t.replace(/[\u064B-\u0652ـ]/g, '').replace(/[أإآ]/g, 'ا').trim();
-
-  async function editImage(src, prompt) {
-    const id = chatId, stop = current = new AbortController();
-    const timer = setTimeout(() => stop.abort(), 90000);
-    busy = true; setBtn($('send'), 'stop'); $('send').ariaLabel = 'إيقاف';
-    const out = add('bot', 'جاري التعديل...');
-    try {
-      /* الموديل يقبل صورة أصغر من 512 */
-      const pic = await openImage(src), k = Math.min(1, 511 / Math.max(pic.width, pic.height)), c = document.createElement('canvas');
-      c.width = Math.round(pic.width * k); c.height = Math.round(pic.height * k);
-      c.getContext('2d').drawImage(pic, 0, 0, c.width, c.height);
-      const { data: { session } } = await db.auth.getSession();
-      const res = await fetch(URL_DB + '/functions/v1/img404', {
-        method: 'POST', signal: stop.signal,
-        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, image: c.toDataURL('image/jpeg', 0.9).split(',')[1], width: c.width, height: c.height })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.image) out.textContent = data.error || 'ما قدرت أعدل الصورة';
-      else if (id === chatId) {
-        const img = new Image(), link = document.createElement('a');
-        img.src = 'data:image/jpeg;base64,' + data.image; img.alt = prompt;
-        link.href = img.src; link.download = '404.jpg'; link.textContent = 'تحميل الصورة';
-        img.onload = () => link.scrollIntoView({ block: 'nearest' });
-        out.textContent = ''; out.append(img, link);
-        history.push({ role: 'user', content: prompt }, { role: 'assistant', content: 'عدلت لك الصورة.' });
-      }
-    } catch { out.textContent = stop.signal.aborted ? 'وقفت التعديل' : 'تعذر الاتصال، جرب مرة ثانية'; }
-    clearTimeout(timer);
-    if (id === chatId) idle();
-  }
-
-  const before = send;
-  send = async () => {
-    if (busy) return;
-    await queue;
-    const text = $('text').value.trim();
-    const last = $('list').lastElementChild?.querySelector('.bot img, img');
-    const source = pending.length === 1 ? 'data:image/jpeg;base64,' + pending[0]
-      : !pending.length && last?.closest('.bot') ? last.src : '';
-    if (!source || !EDIT.test(norm(text))) return before();
-    rec?.abort(); hush(); msg('');
-    add('me', text, [...pending]); $('text').value = ''; clearPhoto();
-    await editImage(source, text);
-  };
-
-  /* صح وغلط تحت كل صورة */
-  function rate(img) {
-    const out = img.parentElement;
-    if (out.querySelector('.rate')) return;
-    const bar = document.createElement('div'); bar.className = 'bar rate';
-    let form;
-    const yes = button(bar, 'like', '', () => { yes.classList.add('on'); no.classList.remove('on'); form?.remove(); form = null; });
-    const no = button(bar, 'x', '', () => {
-      no.classList.add('on'); yes.classList.remove('on');
-      if (form) return;
-      form = document.createElement('div'); form.className = 'bar';
-      const why = document.createElement('input'); why.placeholder = 'وش تبيني أغير؟';
-      form.append(why);
-      button(form, 'edit', 'عدّلها', () => {
-        const t = why.value.trim();
-        if (busy || !t) return;
-        form.remove(); form = null;
-        add('me', t);
-        editImage(img.src, t);
-      });
-      bar.after(form);
-    });
-    yes.ariaLabel = 'عجبني'; no.ariaLabel = 'ما عجبني';
-    out.append(bar);
-  }
-  new MutationObserver(list => list.forEach(r => r.addedNodes.forEach(x => {
-    if (x.tagName === 'IMG' && r.target.closest('.bot')) rate(x);
-  }))).observe($('list'), { childList: true, subtree: true });
 })();
 </script>
 <script>
@@ -1399,35 +1208,6 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
   const norm = t => t.replace(/[\u064B-\u0652ـ]/g, '').replace(/[أإآ]/g, 'ا').trim();
   const VERB = /(^|\s)(و?(ا|ت)?(عدل|غير|ضيف|ضف|شيل|لون|بدل|حول|كبر|صغر)(ها|ه|لي)?|احذف|امسح|خلها|خليها|خله|خليه|خل|حط|البس|لبسه)(\s|$)/;
 
-  async function edit(src, prompt) {
-    const id = chatId, stop = current = new AbortController();
-    const timer = setTimeout(() => stop.abort(), 90000);
-    busy = true; setBtn($('send'), 'stop'); $('send').ariaLabel = 'إيقاف';
-    const out = add('bot', 'جاري التعديل...');
-    try {
-      const pic = await openImage(src), k = Math.min(1, 511 / Math.max(pic.width, pic.height)), c = document.createElement('canvas');
-      c.width = Math.round(pic.width * k); c.height = Math.round(pic.height * k);
-      c.getContext('2d').drawImage(pic, 0, 0, c.width, c.height);
-      const { data: { session } } = await db.auth.getSession();
-      const res = await fetch(URL_DB + '/functions/v1/img404', {
-        method: 'POST', signal: stop.signal,
-        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, image: c.toDataURL('image/jpeg', 0.9).split(',')[1], width: c.width, height: c.height })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.image) out.textContent = data.error || 'ما قدرت أعدل الصورة (' + res.status + ')';
-      else if (id === chatId) {
-        const img = new Image(), link = document.createElement('a');
-        img.src = 'data:image/jpeg;base64,' + data.image; img.alt = prompt;
-        link.href = img.src; link.download = '404.jpg'; link.textContent = 'تحميل الصورة';
-        out.textContent = ''; out.append(img, link);
-        history.push({ role: 'user', content: prompt }, { role: 'assistant', content: 'عدلت لك الصورة.' });
-      }
-    } catch { out.textContent = stop.signal.aborted ? 'وقفت التعديل' : 'تعذر الاتصال، جرب مرة ثانية'; }
-    clearTimeout(timer);
-    if (id === chatId) idle();
-  }
-
   /* الزعل: يتصاعد ثلاث مرات ثم يطرد */
   let anger = 0, angerChat = -1;
   const angry = () => persona?.tone === 'غاضب';
@@ -1454,16 +1234,6 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
     if (busy) return;
     await queue;
     const text = $('text').value.trim(), t = norm(text);
-    const shots = $('list').querySelectorAll('.bot img');
-    const source = pending.length === 1 ? 'data:image/jpeg;base64,' + pending[0]
-      : !pending.length && shots.length ? shots[shots.length - 1].src : '';
-    const wantsEdit = VERB.test(t) && !/كود|موقع|صفحه|صفحة|لعبه|لعبة|اسم|كلام|النص/.test(t)
-      && (pending.length || /صور|خلفي|لون|خلها|خليها/.test(t) || $('list').lastElementChild?.querySelector('.bot img'));
-    if (source && wantsEdit) {
-      rec?.abort(); hush(); msg('');
-      add('me', text, [...pending]); $('text').value = ''; clearPhoto();
-      return edit(source, text);
-    }
     const id = chatId;
     await before();
     const last = history.at(-1);
@@ -1619,32 +1389,6 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
     cur.turns.push([text, reply]);
     store('404chats:' + uid, chats);
     paintChats();
-  };
-})();
-</script>
-<script>
-/* الرسم يكمل بالسوالف بدون ما تقول ارسم */
-(() => {
-  const DREW = /^(رسمت|عدلت) لك الصورة\.?$/;
-  const style = withStyle;
-  withStyle = messages => {
-    const out = style(messages).map((m, i, all) =>
-      m.role === 'assistant' && DREW.test(m.content) && all[i - 1] ? { ...m, content: `[[IMG: ${all[i - 1].content.slice(-200)}]]` } : m);
-    const last = out.at(-1);
-    out[out.length - 1] = { ...last, content: '[مهم: التطبيق يرسم الصور فعلاً، فممنوع تقول إنك ما تقدر ترسم. إذا الرسالة تطلب صورة، أو تكمل على صورة قبلها (مثل: طيب طفل، وديناصور، خلها بالليل)، رد بسطر واحد فقط: [[IMG: وصف كامل للصورة يشمل المطلوب من قبل]]. السوالف والأسئلة العادية رد عليها عادي.]\n' + last.content };
-    return out;
-  };
-
-  const before = send;
-  send = async () => {
-    if (busy) return;
-    const text = $('text').value.trim(), prev = history.at(-1);
-    const more = text.match(/^(?:طيب|و|وبعد|كمان|بعد|الحين|بعدين)\s+(.{2,60})$/);
-    if (more && !pending.length && prev?.role === 'assistant' && DREW.test(prev.content) &&
-        !/[?؟]|وش|ليش|كيف|متى|مين|شكرا|مشكور|كفو|حلو|خل|غير|ضيف|ضف|شيل|عدل|لون|كود|موقع|لعب/.test(more[1])) {
-      $('text').value = 'ارسم لي ' + more[1];
-    }
-    return before();
   };
 })();
 </script>
@@ -1986,7 +1730,8 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
       step('استلمت طلبك');
       const agents = async (stage, content) => (await (await post('agent404', { stage, messages: [{ role: 'user', content }] }, stop.signal)).text()).trim();
       step('أبني المشروع');
-      reply = await agents('build', 'الطلب: ' + q + current_); alive();
+      reply = await agents('build', 'الطلب: ' + q + current_ + '\n' + window.askRule); alive();
+      const asks = reply.match(/```ask[\s\S]*?```/)?.[0] || '';
       let code = reply.match(HTML)?.[1];
       if (code) {
         const sql = reply.match(/```sql[\s\S]*?```/i)?.[0] || '';
@@ -1998,7 +1743,7 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
           const fixed = (await agents('build', 'أصلح هذي الأخطاء وأعط ملف ```html كامل: ' + r.errors.join(' | ') + '\n```html\n' + code + '\n```')).match(HTML)?.[1];
           if (fixed) { code = await photos(fixed); r = await tryPage(code); alive(); }
         }
-        reply = (r.errors.length ? 'خلصت، بس التجربة لقت: ' + r.errors.join(' | ') : 'خلصت وجربته، وما ظهرت أخطاء تشغيل.') + '\n```html\n' + code + '\n```' + (sql ? '\n' + sql : '');
+        reply = (r.errors.length ? 'خلصت، بس التجربة لقت: ' + r.errors.join(' | ') : 'خلصت وجربته، وما ظهرت أخطاء تشغيل.') + '\n```html\n' + code + '\n```' + (sql ? '\n' + sql : '') + (asks ? '\n' + asks : '');
       }
     } catch (e) {
       if (id !== chatId) return;
@@ -2026,6 +1771,78 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
     if (id !== chatId) return;
     render(out, last.content);
     if (cur?.turns.length) { cur.turns.at(-1)[1] = last.content; store('404chats:' + uid, chats); }
+  };
+})();
+</script>
+<script>
+/* مين صنعك: رد ثابت من الصفحة، ما يستهلك الحصة */
+(() => {
+  const WHO = /^(?:(?:مين|من)\s+(?:اللي\s+)?(?:صنعك|طورك|سواك|برمجك|صممك)|(?:صنعك|طورك|سواك|برمجك|صممك)\s+(?:مين|من))\s*[?؟]*$/;
+  const before = send;
+  send = async () => {
+    const q = $('text').value.trim();
+    if (busy || pending.length || !WHO.test(q.replace(/[\u064B-\u0652]/g, ''))) return before();
+    const reply = 'صنعني عبدالعزيز من فريق ASF.';
+    hush(); msg(''); add('me', q); $('text').value = '';
+    render(add('bot', ''), reply);
+    history.push({ role: 'user', content: q }, { role: 'assistant', content: reply });
+    if (!cur) { cur = { id: Date.now(), title: q.slice(0, 40), turns: [] }; chats.unshift(cur); }
+    cur.turns.push([q, reply]);
+    store('404chats:' + uid, chats); paintChats();
+  };
+})();
+</script>
+<style>
+.ask{display:flex;flex-direction:column;gap:10px;margin-top:10px;white-space:normal}
+.ask fieldset{border:1px solid #d5ddd9;border-radius:14px;margin:0;padding:10px 12px}
+.ask label{display:flex;align-items:center;gap:8px;padding:5px 0;cursor:pointer}
+.ask input{accent-color:#0b7a4b;width:18px;height:18px;margin:0}
+.pdfdoc .ask{display:none}
+</style>
+<script>
+/* قائمة أسئلة تحت الرد */
+(() => {
+  const ASK = /```ask[^\S\n]*\n?([\s\S]*?)(?:```|$)/g;
+  window.askRule = 'إذا سلّمت شغل (تجميعة، خطة، موقع، لعبة، كود) فسلّمه كامل أول، ثم أضف في آخر الرد كتلة واحدة بهالشكل بالضبط: ```ask\n[{"q":"السؤال","o":["خيار","خيار","خيار"]}]\n``` فيها سؤالين إلى أربعة تغيّر النتيجة فعلاً (مثل الميزانية والاستخدام). لا تكتب الأسئلة كنص عادي، ولا تضفها للسوالف.';
+  const el = (tag, text = '') => { const e = document.createElement(tag); e.textContent = text; return e; };
+  let count = 0;
+  const plain = render;
+  render = (out, reply, done = true, wantsPdf = false) => {
+    plain(out, reply.replace(ASK, '').trim(), done, wantsPdf);
+    if (!done) return;
+    let list;
+    try { list = JSON.parse([...reply.matchAll(ASK)].at(-1)[1]).filter(x => x.q && Array.isArray(x.o)); } catch { return; }
+    if (!list.length) return;
+    const form = el('form'), n = ++count;
+    form.className = 'ask';
+    list.forEach((item, i) => {
+      const set = el('fieldset');
+      set.append(el('legend', item.q));
+      for (const o of item.o) {
+        const label = el('label'), r = el('input');
+        r.type = 'radio'; r.name = 'ask' + n + '_' + i; r.value = o;
+        label.append(r, String(o)); set.append(label);
+      }
+      form.append(set);
+    });
+    const go = el('button', 'ارسل'); go.className = 'go';
+    form.append(go);
+    form.onsubmit = e => {
+      e.preventDefault();
+      if (busy) return;
+      const picked = list.map((item, i) => { const c = form.querySelector(`input[name="ask${n}_${i}"]:checked`); return c && item.q + ' ' + c.value; }).filter(Boolean);
+      if (!picked.length) return msg('اختر إجابة وحدة على الأقل');
+      $('text').value = 'عدّل على حسب اختياراتي: ' + picked.join(' | ');
+      send();
+    };
+    out.append(form);
+  };
+  const style = withStyle;
+  withStyle = messages => {
+    const clean = messages.map((m, i) => i < messages.length - 1 && m.role === 'assistant' ? { ...m, content: m.content.replace(ASK, '') } : m);
+    const out = style(clean), last = out.at(-1);
+    out[out.length - 1] = { ...last, content: `[${askRule} وما تقدر تولّد أو تعدّل صور، فإذا انطلب منك قل إن هالميزة غير متوفرة.]\n` + last.content };
+    return out;
   };
 })();
 </script>
