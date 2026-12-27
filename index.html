@@ -620,7 +620,7 @@ async function send() {
     if (!res.ok && !needImage) res = await fetch(`${URL_DB}/functions/v1/${light ? 'call404' : 'ai404'}`, {
       method: 'POST', signal: stop.signal,
       headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: withStyle(history) })
+      body: JSON.stringify({ messages: withStyle(history), light })
     });
     if (!res.ok) throw new Error(res.status + ' ' + await res.text());
     const reader = res.body.getReader(), decoder = new TextDecoder();
