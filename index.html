@@ -962,8 +962,7 @@ main.empty #send{margin-inline-start:auto}
     b.onclick = () => { $('text').value = start; $('text').focus(); };
     box.append(b);
   };
-  add('bot', 'إيجنت', 'خبراء ذكاء اصطناعي يشتغلون معك', '');
-  box.lastChild.onclick = () => window.openAgents();
+  
   add('code', 'كودنج', 'أبني لك مواقع وألعاب وأكواد', 'سو لي كود ');
   $('hello').after(box);
   document.head.insertAdjacentHTML('beforeend', `<style>
@@ -1698,7 +1697,7 @@ withStyle=messages=>{
 <script>
 (()=>{
 const LIB={rest:['🍽️','المطاعم','منيو بأقسام وأسعار، سلة وطلب، حجز طاولة، الفروع وأوقات العمل، ألوان دافئة'],cafe:['☕','الكوفيهات','منيو مشروبات وحلا، تخصيص الطلب (حجم وحليب)، بطاقة ولاء، ألوان القهوة وتصميم هادئ'],shop:['🛍️','المتاجر','شبكة منتجات، فلترة وبحث، مقاسات، سلة وكوبون وخطوات دفع واضحة'],game:['🎮','الألعاب','حلقة لعب بحساب الوقت، لمس وكيبورد، مراحل، أصوات، خسارة وإعادة'],d3:['🧊','تصميم 3D','Three.js r128، إضاءة وظلال، مجسمات من عدة قطع، مؤثرات جزيئات'],app:['📱','التطبيقات','تنقل سفلي، شاشات واضحة، حفظ البيانات، حالات فاضية وأخطاء'],edu:['📚','التعليم','دروس واختبارات وتقدم الطالب'],salon:['💇','الصالونات','خدمات وأسعار، اختيار الموظف والموعد'],clinic:['🩺','العيادات','الأطباء والتخصصات وحجز موعد، تصميم مطمئن'],folio:['🎨','معرض الأعمال','أعمال بصور كبيرة، نبذة، مهارات، تواصل']};
-const LV={fast:['سريع','رد مختصر ومباشر بدون مقدمات.'],mid:['طبيعي',''],high:['عالي','خذ وقتك: خطط، ثم راجع عملك وصلح أخطاءه قبل التسليم.'],pro:['احترافي',''],max:['خرافي','اشتغل بأعلى جودة ممكنة وغطِّ كل التفاصيل، وراجع كل زر ووظيفة.']};
+const LV={fast:['سريع','رد مختصر ومباشر بدون مقدمات.'],mid:['طبيعي',''],high:['عالي','خذ وقتك: خطط، ثم راجع عملك وصلح أخطاءه قبل التسليم.'],max:['خرافي','اشتغل بأعلى جودة ممكنة وغطِّ كل التفاصيل، وراجع كل زر ووظيفة.']};
 const BUILD=/(سو|صمم|ابني|برمج|طور|ابي|أبي|ابغى).{0,30}(موقع|متجر|تطبيق|لعب|صفحة|تصميم|منيو)/;
 const FREE=true; /* توكنات مفتوحة للتجربة: خلها false قبل النشر */
 const key=()=>'404agents:'+uid, today=()=>Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5);
@@ -1717,9 +1716,8 @@ function paint(){const s=S();page.textContent='';const w=el('div');page.append(w
  w.append(el('h3','','الجاهزين'));const g=el('div','grid');w.append(g);
  for(const[k,[i,n,x]]of Object.entries(LIB)){const c=el('div','card');const ico=el('span','ico');ico.innerHTML=ic('ag_'+k);c.append(ico,el('b','','إيجنت '+n),el('small','',x));button(c,'','شراء بـ 15 توكن',()=>{const s=S();if(!FREE&&s.t<15)return alert('رصيدك ما يكفي');const name=(prompt('وش تسمي الإيجنت؟')||'').replace(/[\[\]\n]/g,'').trim().slice(0,20);if(!name)return;if(!FREE)s.t-=15;s.own.push({k,name,on:s.own.filter(a=>a.on).length<2});save(s);paint()});g.append(c)}}
 function link(a,on){const s=S(),m=s.own.find(x=>x.name===a.name&&x.k===a.k);if(on&&s.own.filter(x=>x.on).length>=2)return alert('أقصى شي 2، افصل واحد أول');m.on=on;save(s)}
-const open=()=>{$('side').classList.remove('open');paint();page.hidden=false};
-const nav=el('button');nav.type='button';setBtn(nav,'bot','إيجنت');window.openAgents=open;window.agentInfo=k=>LIB[k];window.levelRule=()=>LV[S().lv][1];window.getLv=()=>S().lv;window.teamOn=()=>S().own.filter(a=>a.on);nav.onclick=open;$('new').after(nav);
-
+const open=()=>{};
+const nav=el('button');nav.type='button';setBtn(nav,'bot','إيجنت');window.openAgents=open;window.agentInfo=k=>LIB[k];window.levelRule=()=>LV[S().lv][1];window.getLv=()=>S().lv;nav.onclick=open;
 const bar=el('div','lv');document.querySelector('footer').before(bar);
 function levels(){const cur=uid?S().lv:'mid';bar.textContent='';for(const[k,[n]]of Object.entries(LV)){const b=button(bar,'',n,()=>{const s=S();s.lv=k;save(s);levels()});if(k===cur)b.className='on';if(k==='max')b.append(' ',el('span','badge','الأعلى'))}}
 const plus=el('button','sq','+');plus.type='button';plus.ariaLabel=plus.title='المستويات';plus.style.fontSize='24px';
@@ -1730,7 +1728,7 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 .lv{position:fixed;z-index:30;width:260px;flex-direction:column;background:#fff;border:1px solid #d5ddd9;border-radius:18px;padding:8px;box-shadow:0 12px 40px #0003}
 .lv button{display:grid;grid-template-columns:1fr auto;justify-items:start;text-align:start;border:0;padding:10px 12px;font-size:15px}
 .lv button::after{grid-column:1/-1;font-size:12px;color:#6b7d75}
-.lv button:nth-child(1)::after{content:'رد قصير ومباشر'}.lv button:nth-child(2)::after{content:'للاستخدام اليومي'}.lv button:nth-child(3)::after{content:'يراجع ويصلح قبل ما يسلّم'}.lv button:nth-child(4)::after{content:'يحلل ويبني ويجرب ويصلح'}.lv button:nth-child(5)::after{content:'يطوّر طلبك لمواصفات كاملة'}
+.lv button:nth-child(1)::after{content:'رد قصير ومباشر'}.lv button:nth-child(2)::after{content:'للاستخدام اليومي'}.lv button:nth-child(3)::after{content:'يراجع ويصلح قبل ما يسلّم'}.lv button:nth-child(4)::after{content:'يطوّر طلبك لمواصفات كاملة'}
 .pg{background:#f4f8f6}.pg>div>h2{margin:12px 0 0;padding:28px 20px 8px;background:linear-gradient(135deg,#0d3b2b,#0b7a4b);color:#fff;border-radius:22px 22px 0 0;font-size:28px}
 .pg>div>p{margin:0 0 18px;padding:0 20px 24px;background:linear-gradient(135deg,#0d3b2b,#0b7a4b);color:#d9f5e6;border-radius:0 0 22px 22px}
 .pg .card{background:#fff;border-color:#e2ebe7;border-radius:20px;padding:18px;transition:transform .15s,box-shadow .15s}.pg .card:hover{transform:translateY(-3px);box-shadow:0 10px 26px #0b7a4b22}
@@ -1742,7 +1740,7 @@ db.auth.onAuthStateChange(()=>setTimeout(levels,100));
 let plan='';
 const style=withStyle;
 withStyle=ms=>{const out=style(ms),last=out.at(-1),s=S(),q=ms.at(-1).content;let add=LV[s.lv][1];
- const team=s.own.filter(a=>a.on);
+ const team=[];
  if(team.length&&BUILD.test(q))add+=` ابدأ ردك بسطر: "تمام، بكلم ${team.map(a=>a.name).join(' و ')} يساعدوني". ثم طبّق خبرتهم: ${team.map(a=>a.name+' خبير '+LIB[a.k][1]+': '+LIB[a.k][2]).join(' | ')}.`;
  if(plan)add+=' المواصفات المطورة للطلب: '+plan;
  if(add)out[out.length-1]={...last,content:`[${add}]\n${last.content}`};return out};
@@ -1864,8 +1862,8 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
     button(bar, 'x', '', () => $('new').click()).ariaLabel = 'اطلع من الإيجنت';
     if (!$('list').childElementCount) for (const t of AGENTS[agent.k][1]) button(bar, '', t, () => { $('text').value = t; send(); });
   }
-  window.teamFor = q => agent ? [agent.k] : BUILD.test(q) ? teamOn().map(a => a.k) : [];
-  window.useAgent = a => { agent = a && AGENTS[a.k] ? a : null; paint(); };
+  window.teamFor = () => [];
+  window.useAgent = () => {};
   new MutationObserver(paint).observe($('list'), { childList: true });
 
   const style = withStyle;
@@ -1895,21 +1893,40 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
 /* الصور + الوضع الاحترافي */
 (() => {
   const BUILD = /(سو|صمم|ابني|برمج|طور|ابي|أبي|ابغى|عدل|غير|ضيف|صلح).{0,30}(موقع|متجر|تطبيق|لعب|صفحة|صفحه|تصميم|منيو|نظام|حجز)/;
-  const HTML = /```html[^\S\n]*\n([\s\S]*?)```/i;
-  const NONE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 3'%3E%3Crect width='4' height='3' fill='%23dde5e1'/%3E%3C/svg%3E";
+  const HTML = /```html[^\S\n]*\n([\s\S]*?)(?:```|$)/i;
+  const NONE = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 3"><rect width="4" height="3" fill="#dde5e1"/></svg>');
   const post = async (fn, body, signal) => {
     const { data: { session } } = await db.auth.getSession();
     const r = await fetch(URL_DB + '/functions/v1/' + fn, { method: 'POST', signal, headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error(fn + ' ' + r.status);
     return r;
   };
+  /* بديل من المتصفح: يبحث في ويكيميديا، والذكاء يشوف المرشحين ويختار */
+  async function pickPhoto(q) {
+    const find = async words => {
+      const r = await fetch('https://commons.wikimedia.org/w/api.php?origin=*&action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url&iiurlwidth=960&gsrsearch=' + encodeURIComponent('filetype:bitmap ' + words), { signal: AbortSignal.timeout(15000) });
+      return Object.values((await r.json()).query?.pages || {}).map(x => x.imageinfo[0].thumburl);
+    };
+    let urls = await find(q);
+    if (!urls.length) urls = await find(q.split(' ').slice(-2).join(' '));
+    const got = (await Promise.all(urls.map(async url => {
+      try { return { url, data: await shrink(await (await fetch(url, { signal: AbortSignal.timeout(10000) })).blob()) }; }
+      catch { return null; }
+    }))).filter(Boolean);
+    if (!got.length) return '';
+    const grid = got.length > 1 ? await merge(got.map(x => x.data)) : got[0].data;
+    const answer = await (await post('call404', { messages: [{ role: 'user', content: 'الصور مرقمة (إذا وحدة فرقمها 1). أي رقم يوضح فعلاً: "' + q + '"؟ رد بالرقم فقط، أو 0 إذا ولا وحدة.' }], image: grid }, AbortSignal.timeout(60000))).text();
+    return got[Number(answer.match(/\d+/)?.[0]) - 1]?.url || '';
+  }
   async function photos(text) {
     const qs = [...new Set([...text.matchAll(/PHOTO:([^"'()<>`\n]+)/g)].map(m => m[1]))];
     if (!qs.length) return text;
     let urls = [];
-    try { urls = (await (await post('pic404', { queries: qs.slice(0, 8) }, AbortSignal.timeout(90000))).json()).urls; }
-    catch { msg('ما قدرت أجيب الصور، تأكد إن pic404 منشورة'); }
-    return text.replace(/PHOTO:([^"'()<>`\n]+)/g, (_, q) => (urls[qs.indexOf(q)] || NONE).replace(/["'<> ]/g, encodeURIComponent).replace(/\(/g, '%28').replace(/\)/g, '%29'));
+    try { urls = (await (await post('pic404-ts', { queries: qs.slice(0, 4) }, AbortSignal.timeout(90000))).json()).urls; }
+    catch (e) { console.warn('pic404', e.message); }
+    for (const [i, q] of qs.slice(0, 4).entries()) if (!urls[i]) urls[i] = await pickPhoto(q).catch(() => '');
+    if (!urls.some(Boolean)) msg('ما لقيت صور مناسبة');
+    return text.replace(/PHOTO:([^"'()<>`\n]+)/g, (_, q) => (urls[qs.indexOf(q)] || NONE).replace(/["'<> ]/g, c => '%' + c.charCodeAt(0).toString(16)).replace(/\(/g, '%28').replace(/\)/g, '%29'));
   }
 
   /* يشغل الصفحة، يضغط الأزرار والمفاتيح، ويصور الـ canvas */
@@ -1967,17 +1984,18 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
       const old = history.map(m => m.role === 'assistant' && m.content.match(HTML)?.[1]).filter(Boolean).at(-1);
       const current_ = old ? '\nالكود الحالي (عدل عليه):\n```html\n' + old + '\n```' : '';
       step('استلمت طلبك');
-      step('الفريق يشتغل على طلبك');
-      reply = await (await post('agent404', { team: teamOn().map(a => a.k), messages: [{ role: 'user', content: 'سلم ملف ```html واحد كامل يشتغل (CSS وجافا سكربت داخله، ومكتبات من cdnjs فقط)، وإذا فيه بيانات تنحفظ أضف ملف ```sql لـ Supabase مع RLS. للصور الفوتوغرافية اكتب src="PHOTO:وصف إنجليزي دقيق" (8 بالكثير). فكر بالمزايا والتحكم باللمس والكيبورد والأداء قبل الكتابة، ولا تنسخ أسماء أو رسومات معروفة.\nالطلب: ' + q + current_ }] }, stop.signal)).text();
-      reply = reply.trim(); alive();
+      const agents = async (stage, content) => (await (await post('agent404', { stage, messages: [{ role: 'user', content }] }, stop.signal)).text()).trim();
+      step('أبني المشروع');
+      reply = await agents('build', 'الطلب: ' + q + current_); alive();
       let code = reply.match(HTML)?.[1];
       if (code) {
         const sql = reply.match(/```sql[\s\S]*?```/i)?.[0] || '';
         step('أجرب قبل ما أعطيك');
         code = await photos(code);
         let r = await tryPage(code); alive();
+        if (!/<\/html>/i.test(code)) r.errors.push('الكود انقطع قبل نهايته، أعد كتابته كامل بشكل أقصر');
         if (r.errors.length) {
-          const fixed = (await ask('أصلح هذي الأخطاء وأعط ملف ```html كامل: ' + r.errors.join(' | ') + '\n```html\n' + code + '\n```')).match(HTML)?.[1];
+          const fixed = (await agents('build', 'أصلح هذي الأخطاء وأعط ملف ```html كامل: ' + r.errors.join(' | ') + '\n```html\n' + code + '\n```')).match(HTML)?.[1];
           if (fixed) { code = await photos(fixed); r = await tryPage(code); alive(); }
         }
         reply = (r.errors.length ? 'خلصت، بس التجربة لقت: ' + r.errors.join(' | ') : 'خلصت وجربته، وما ظهرت أخطاء تشغيل.') + '\n```html\n' + code + '\n```' + (sql ? '\n' + sql : '');
@@ -1998,7 +2016,8 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
   send = async () => {
     if (busy) return;
     const q = $('text').value.trim(), id = chatId;
-    if (getLv() === 'pro' && !pending.length && BUILD.test(q)) return pro(q);
+    const built = history.some(m => m.role === 'assistant' && /```html/i.test(m.content));
+    if (!pending.length && (BUILD.test(q) || (built && /عدل|غير|ضيف|ضف|صلح|طور|حسن|خل|ما يشتغل|خطأ|خربان/.test(q)))) return pro(q);
     await before();
     const last = history.at(-1);
     if (id !== chatId || busy || last?.role !== 'assistant' || !last.content.includes('PHOTO:')) return;
