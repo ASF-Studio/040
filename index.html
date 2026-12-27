@@ -281,7 +281,7 @@ function paintChats() {
     row.className = 'chat' + (cur === c ? ' sel' : '');
     menu.className = 'opts'; menu.hidden = true;
     button(row, c.pin ? 'pin' : '', c.title, () => {
-      reset(); cur = c;
+      reset(); cur = c; window.useAgent?.(c.agent || null);
       for (const [q, a] of c.turns) {
         add('me', q);
         render(add('bot', ''), a);
@@ -390,23 +390,12 @@ function codeBox(lang, code, done) {
 }
 function prose(text) {
   const box = document.createElement('div');
-  const clean = text.replace(/`/g, '').replace(/^#{1,6} (.*)$/gm, (m, t) => '**' + t.replace(/\*\*/g, '') + '**').replace(/^\* /gm, '• ').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1: $2');
+  const clean = text.replace(/\*\*|`/g, '').replace(/^#{1,6} /gm, '').replace(/^\* /gm, '• ').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1: $2');
   clean.split(/(https?:\/\/[^\s<>"'()]+[^\s<>"'().,،!؟?:])/).forEach((part, i) => {
     if (i % 2 === 0) return box.append(part);
     const a = document.createElement('a');
     a.href = a.textContent = part; a.target = '_blank'; a.rel = 'noopener noreferrer';
     box.append(a);
-  });
-  // الأشياء المهمة: أكبر شوي وداخل مستطيل رمادي
-  [...box.childNodes].filter(n => n.nodeType === 3).forEach(node => {
-    const parts = node.textContent.split(/\*\*([^*\n]+)\*\*/);
-    node.replaceWith(...parts.map((p, i) => {
-      if (i % 2 === 0) return p.replace(/\*\*/g, '');
-      const mark = document.createElement('span');
-      mark.className = 'key';
-      mark.textContent = p;
-      return mark;
-    }));
   });
   return box;
 }
@@ -486,6 +475,7 @@ function render(out, reply, done = true, wantsPdf = false) {
 function idle() { busy = false; setBtn($('send'), 'send'); $('send').ariaLabel = 'إرسال'; }
 function clearPhoto() { pending = []; $('photo').value = ''; $('shot').value = ''; paintPreview(); }
 function reset() {
+  window.useAgent?.(null);
   chatId++; history = []; lastImage = ''; cur = null;
   current?.abort(); rec?.abort();
   hush(); idle(); clearPhoto();
@@ -580,12 +570,12 @@ function withStyle(messages) {
   const last = messages.at(-1);
   let rules = `تكلم ${persona.kind === 'human' ? 'بعفوية مثل الإنسان، وإذا سُئلت بجد هل أنت إنسان قل إنك ذكاء اصطناعي' : 'كأنك روبوت'}، وأسلوبك ${TONES[persona.tone]}.`;
   rules += ' تكلم دايم بلهجة سعودية شبابية عفوية (مثل: وش، أبغى، مرة، الحين، أبشر، تمام)، بدون فصحى ولا رسميات، وبدون تكلف أو حشر المصطلحات في كل جملة. لو المستخدم طلب لغة ثانية أو كتابة رسمية (خطاب، إيميل، نص موقع) فاكتبها حسب طلبه.';
-  rules += ' إذا سلّمت المستخدم شغل (تطبيق، موقع، تصميم، كود، ملف، خطة) فاختم بسؤالين أو ثلاثة قصيرة ومحددة على شغله نفسه عشان تطوره، ولما يجاوب طبّق إجاباته. لا تسأل في السوالف العادية، وسلّم الشغل أول ولا تأخره بالأسئلة.';
+  rules += ' إذا سلّمت المستخدم شغل (تطبيق، موقع، تصميم، كود، ملف، خطة) فاختم بكتلة الأسئلة ask، ولما يجاوب طبّق إجاباته. لا تسأل في السوالف العادية، وسلّم الشغل أول ولا تأخره بالأسئلة.';
   rules += ' اسمك 404 وهذي النسخة 404 1.1. ASF استديو متخصص في البرمجة بالمملكة العربية السعودية. اذكر هالمعلومات إذا سُئلت عنك أو عن ASF، ولا تألف عن ASF معلومات ما عندك.';
   if (nickname) rules += ` اسم المستخدم "${nickname}"، ناده باسمه بشكل طبيعي.`;
   rules += designRules(messages);
   const keep = messages.findLastIndex(m => m.role === 'assistant' && m.content.includes('```'));
-  const older = messages.slice(0, -1);
+  const older = messages.slice(0, -1).map((m, i) => m.role === 'assistant' && i !== keep ? { ...m, content: m.content.replace(/```[\s\S]*?(```|$)/g, '[كود سابق]') } : m);
   return [...older, { ...last, content: `[تعليمات: ${rules}]\n${last.content}` }];
 }
 async function send() {
@@ -608,7 +598,7 @@ async function send() {
   $('text').value = '';
   clearPhoto();
   history.push({ role: 'user', content: text });
-  history = history.slice(-30);
+  history = history.slice(-9);
   const out = add('bot', ''), list = $('list');
   out.innerHTML = `<div class="think" dir="rtl" role="status" aria-label="يفكر">${FACE}<i></i><i></i><i></i></div>`;
   out.scrollIntoView({ block: 'nearest' });
@@ -616,14 +606,21 @@ async function send() {
   const stop = current = new AbortController();
   setBtn($('send'), 'stop');
   $('send').ariaLabel = 'إيقاف';
-  const wait = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 300000); };
+  const wait = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 90000); };
   wait();
   try {
     const { data: { session } } = await db.auth.getSession();
-    const res = await fetch(`${URL_DB}/functions/v1/call404`, {
+    const team = window.teamFor?.(text) || [];
+    const light = !team.length && !needImage && text.length < 200 && !/سو|ابني|برمج|صمم|كود|لعب|موقع|تجميع|صلح|عدل|عدّل/.test(text);
+    let res = await fetch(`${URL_DB}/functions/v1/${light ? 'ai404' : team.length ? 'agent404' : 'call404'}`, {
       method: 'POST', signal: stop.signal,
       headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: withStyle(history), image: needImage && lastImage || null })
+      body: JSON.stringify({ messages: withStyle(history), image: needImage && lastImage || null, team, light })
+    }).catch(e => { if (stop.signal.aborted) throw e; return { ok: false, status: 0, text: async () => 'ما وصل للخدمة' }; });
+    if (!res.ok && !needImage) res = await fetch(`${URL_DB}/functions/v1/${light ? 'call404' : 'ai404'}`, {
+      method: 'POST', signal: stop.signal,
+      headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: withStyle(history), light })
     });
     if (!res.ok) throw new Error(res.status + ' ' + await res.text());
     const reader = res.body.getReader(), decoder = new TextDecoder();
@@ -633,14 +630,16 @@ async function send() {
       if (done) break;
       wait();
       reply += decoder.decode(value, { stream: true });
+      if (!reply.trim()) continue;
       const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
       render(out, reply, false);
       if (atEnd) list.scrollTop = list.scrollHeight;
     }
+    reply = reply.trim();
     if (!reply) throw new Error('رد فاضي');
   } catch (e) {
     if (id !== chatId) return;
-    if (!stop.byUser) msg(e.name === 'AbortError' ? 'ما وصل رد، جرب مرة ثانية' : e.message);
+    if (!stop.byUser) msg(e.name === 'AbortError' ? 'ما وصل رد، جرب مرة ثانية' : /429/.test(e.message) ? 'خلصت حصة الذكاء الحين، جرب بعدين' : e.message);
   }
   clearTimeout(timer);
   if (id !== chatId) return;
@@ -658,6 +657,7 @@ async function send() {
   }
   idle();
 }
+window.baseSend = send;
 $('send').onclick = () => { if (!busy) return send(); if (current) { current.byUser = true; current.abort(); } };
 $('text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
 /* خط الصوت */
@@ -813,115 +813,6 @@ main.empty #send{margin-inline-start:auto}
 })();
 </script>
 <script>
-/* توليد الصور */
-(() => {
-  const btn = document.createElement('button');
-  btn.type = 'button'; btn.className = 'sq'; btn.textContent = '🎨';
-  btn.title = btn.ariaLabel = 'ارسم صورة';
-  $('send').before(btn);
-  btn.onclick = async () => {
-    const prompt = $('text').value.trim();
-    if (!prompt) return msg('اكتب وصف الصورة ثم اضغط 🎨');
-    btn.disabled = true; msg('');
-    add('me', prompt); $('text').value = '';
-    const out = add('bot', 'جاري الرسم...');
-    try {
-      const { data: { session } } = await db.auth.getSession();
-      const res = await fetch(URL_DB + '/functions/v1/img404', {
-        method: 'POST', signal: AbortSignal.timeout(60000),
-        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.image) { out.textContent = data.error || 'ما قدرت أسوي الصورة'; return; }
-      const img = new Image(), link = document.createElement('a');
-      img.src = 'data:image/jpeg;base64,' + data.image; img.alt = prompt;
-      link.href = img.src; link.download = '404.jpg'; link.textContent = 'تحميل الصورة';
-      out.textContent = ''; out.append(img, link);
-      img.onload = () => link.scrollIntoView({ block: 'nearest' });
-    } catch { out.textContent = 'تعذر الاتصال، جرب مرة ثانية'; }
-    finally { btn.disabled = false; }
-  };
-})();
-</script>
-<script>
-/* توليد الصور تلقائياً */
-(() => {
-  let lastDraw = '', lastChat = -1;
-  document.querySelector('button[title="ارسم صورة"]')?.remove();
-
-  function drawPrompt(text) {
-    const t = text.replace(/[\u064B-\u0652ـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim();
-    if (/كود|svg|html|css|جدول|مخطط/i.test(t)) return '';
-    if (lastDraw && lastChat === chatId && /^(?:(?:سو|سوي|ابي|ابغي) )?(?:(?:وحده|صوره) (?:ثانيه|غيرها)|غيرها|خلها|خليها)(?:\s|$)/.test(t)) return `${lastDraw}، ${text}`;
-    const rest = t.replace(/^(?:(?:هلا|طيب|يا|404|لو سمحت|ممكن|تقدر|ابي|ابغي|ابيك|ابغاك|ودي|اريد|انك)\s+)*/, '');
-    const draw = /^(?:ارسم|ترسم)(?:لي|ي لي)?\s/.test(rest);
-    const make = /^(?:سو|سوي|سولي|سويلي|تسوي|تسويلي|اعمل|صمم|صمملي|تصمم|ولد|ولدلي|انشئ|اصنع|طلع|طلعلي|هات|عطني|اعطني|تعطيني)\s+(?:(?:لي|لنا)\s+)?(?:صوره|رسمه|لوقو|شعار|خلفيه)(?:\s|$)/.test(rest);
-    const bare = /^(?:صوره|رسمه)\s/.test(rest) && !/كيف|ليش|وش|[?؟]/.test(t);
-    return draw || make || bare ? text : '';
-  }
-
-  async function drawInto(out, prompt) {
-    const id = chatId, stop = current = new AbortController();
-    const timer = setTimeout(() => stop.abort(), 60000);
-    busy = true; setBtn($('send'), 'stop'); $('send').ariaLabel = 'إيقاف';
-    out.textContent = 'جاري الرسم...';
-    let ok = false;
-    try {
-      const { data: { session } } = await db.auth.getSession();
-      const res = await fetch(URL_DB + '/functions/v1/img404', {
-        method: 'POST', signal: stop.signal,
-        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.image) out.textContent = data.error || 'ما قدرت أسوي الصورة';
-      else {
-        const img = new Image(), link = document.createElement('a');
-        img.src = 'data:image/jpeg;base64,' + data.image; img.alt = prompt;
-        link.href = img.src; link.download = '404.jpg'; link.textContent = 'تحميل الصورة';
-        img.onload = () => link.scrollIntoView({ block: 'nearest' });
-        out.textContent = ''; out.append(img, link);
-        lastDraw = prompt; lastChat = id; ok = true;
-      }
-    } catch { out.textContent = stop.signal.aborted ? 'وقفت الرسم' : 'تعذر الاتصال، جرب مرة ثانية'; }
-    clearTimeout(timer);
-    if (id === chatId) idle();
-    return ok && id === chatId;
-  }
-
-  /* لو صاغ الطلب بطريقة ثانية، الذكاء نفسه يعرف ويرسل وسم الرسم */
-  const oldStyle = withStyle;
-  withStyle = messages => {
-    const out = oldStyle(messages), last = out.at(-1);
-    last.content = '[تقدر ترسم صور. إذا كانت الرسالة تطلب صورة أو رسمة جديدة (مو كود) فلا تعتذر، ورد بسطر واحد فقط بهالشكل: [[IMG: وصف الصورة بالتفصيل]]]\n' + last.content;
-    return out;
-  };
-
-  const oldSend = send;
-  send = async () => {
-    if (busy) return;
-    const text = $('text').value.trim();
-    const wanted = !pending.length && text && drawPrompt(text);
-    if (wanted) {
-      rec?.abort(); hush(); msg('');
-      add('me', text); $('text').value = '';
-      if (await drawInto(add('bot', ''), wanted))
-        history.push({ role: 'user', content: text }, { role: 'assistant', content: 'رسمت لك الصورة.' });
-      return;
-    }
-    const id = chatId;
-    await oldSend();
-    const last = history.at(-1);
-    const tag = id === chatId && last?.role === 'assistant' && last.content.match(/\[\[IMG:\s*([\s\S]+?)\]\]/);
-    if (!tag) return;
-    last.content = 'رسمت لك الصورة.';
-    if (cur?.turns.length) { cur.turns.at(-1)[1] = last.content; store('404chats:' + uid, chats); }
-    await drawInto($('list').lastElementChild.firstElementChild, tag[1]);
-  };
-})();
-</script>
-<script>
 /* تكبير الصورة بالضغط */
 (() => {
   const box = document.createElement('div'), img = new Image(), save = document.createElement('a'), x = document.createElement('button');
@@ -946,84 +837,15 @@ main.empty #send{margin-inline-start:auto}
 })();
 </script>
 <script>
-/* قسم إنشاء الصور */
-(() => {
-  const nav = document.createElement('button');
-  nav.type = 'button'; setBtn(nav, 'image', 'إنشاء صور');
-  $('new').after(nav);
-  document.body.insertAdjacentHTML('beforeend', `<div id="studio" class="modal" hidden>
-    <div class="win" role="dialog" aria-label="إنشاء صور" style="max-width:720px">
-      <h2>إنشاء صور</h2>
-      <textarea id="studioText" rows="3" maxlength="500" placeholder="اوصف الصورة اللي تبيها" aria-label="وصف الصورة" style="flex:none"></textarea>
-      <button type="button" class="go" id="studioGo">ارسم</button>
-      <p id="studioMsg" role="status"></p>
-      <div id="gallery" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px"></div>
-      <button type="button" id="studioClose">رجوع</button>
-    </div></div>`);
-
-  /* الصور تنحفظ على هذا الجهاز */
-  const open = new Promise((ok, no) => {
-    const r = indexedDB.open('404imgs', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('i', { autoIncrement: true });
-    r.onsuccess = () => ok(r.result);
-    r.onerror = () => no(r.error);
-  });
-  const run = async (mode, act) => {
-    const base = await open;
-    return new Promise((ok, no) => {
-      const tx = base.transaction('i', mode), q = act(tx.objectStore('i'));
-      tx.oncomplete = () => ok(q.result);
-      tx.onerror = () => no(tx.error);
-    });
-  };
-  const keep = (src, prompt) => run('readwrite', s => s.add({ uid, src, prompt })).then(paint).catch(() => {});
-  async function paint() {
-    const owner = uid;
-    const [all, keys] = await Promise.all([run('readonly', s => s.getAll()), run('readonly', s => s.getAllKeys())]);
-    if (owner !== uid) return;
-    $('gallery').textContent = '';
-    for (let n = all.length - 1; n >= 0; n--) {
-      if (all[n].uid !== uid) continue;
-      const item = document.createElement('div'), img = new Image();
-      item.style.cssText = 'display:flex;flex-direction:column;gap:4px';
-      img.src = all[n].src; img.alt = all[n].prompt;
-      img.style.cssText = 'width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px';
-      item.append(img);
-      button(item, 'trash', 'حذف', () => { if (confirm('تحذف هذي الصورة؟')) run('readwrite', s => s.delete(keys[n])).then(paint); });
-      $('gallery').append(item);
-    }
-  }
-
-  nav.onclick = () => { $('side').classList.remove('open'); $('studio').hidden = false; $('studioMsg').textContent = ''; paint().catch(() => {}); };
-  $('studioClose').onclick = () => $('studio').hidden = true;
-  $('studioGo').onclick = async () => {
-    const prompt = $('studioText').value.trim(), note = t => $('studioMsg').textContent = t;
-    if (!prompt) return note('اكتب وصف الصورة أول');
-    $('studioGo').disabled = true; note('جاري الرسم...');
-    try {
-      const { data: { session } } = await db.auth.getSession();
-      const res = await fetch(URL_DB + '/functions/v1/img404', {
-        method: 'POST', signal: AbortSignal.timeout(60000),
-        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.image) note(data.error || 'ما قدرت أسوي الصورة');
-      else { await keep('data:image/jpeg;base64,' + data.image, prompt); note(''); $('studioText').value = ''; }
-    } catch { note('تعذر الاتصال، جرب مرة ثانية'); }
-    $('studioGo').disabled = false;
-  };
-
-  /* صور المحادثة تنضاف للمعرض */
-  new MutationObserver(list => list.forEach(r => r.addedNodes.forEach(x => {
-    if (x.tagName === 'IMG' && r.target.closest('.bot')) keep(x.src, x.alt);
-  }))).observe($('list'), { childList: true, subtree: true });
-  db.auth.onAuthStateChange((e, s) => { if (!s) $('studio').hidden = true; });
-})();
-</script>
-<script>
 /* تعريف التطبيق في البداية */
 (() => {
+  Object.assign(PATHS, {
+    bot:'M5 8h14v11H5zM12 4v4M9 13h.01M15 13h.01M9 16h6M2 12v3M22 12v3',
+    ag_rest:'M7 3v7a2 2 0 004 0V3M9 12v9M17 3c-2 2-3 5-2 9h3V3M18 12v9', ag_cafe:'M5 9h11v6a5 5 0 01-5 5h-1a5 5 0 01-5-5zM16 11h1a3 3 0 010 6h-1M8 3v3M12 3v3',
+    ag_shop:'M5 8h14l-1 13H6zM9 10V6a3 3 0 016 0v4', ag_game:'M7 8h10a5 5 0 014 8c-1 3-3 2-5-1H8c-2 3-4 4-5 1a5 5 0 014-8zM8 10v4M6 12h4M16 11h.01M18 13h.01',
+    ag_d3:'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9', ag_app:'M7 3h10v18H7zM11 18h2',
+    ag_edu:'M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5M22 9v6', ag_salon:'M6 9a3 3 0 100-6 3 3 0 000 6M6 21a3 3 0 100-6 3 3 0 000 6M8.5 8L20 18M8.5 16L20 6',
+    ag_clinic:'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z', ag_folio:'M3 5h18v14H3zM3 9h18M7 13h4v3H7zM14 13h3M14 16h3' });
   PATHS.code = 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16';
   const box = document.createElement('div');
   box.id = 'intro';
@@ -1037,8 +859,7 @@ main.empty #send{margin-inline-start:auto}
     b.onclick = () => { $('text').value = start; $('text').focus(); };
     box.append(b);
   };
-  add('image', 'صور', 'اوصف أي شي وأرسمه لك', 'ارسم لي ');
-  add('code', 'كودنج', 'أبني لك مواقع وألعاب وأكواد', 'سو لي كود ');
+  
   $('hello').after(box);
   document.head.insertAdjacentHTML('beforeend', `<style>
 #intro{display:none;justify-content:center;gap:10px;width:calc(100% - 24px);max-width:680px;margin:0 auto 14px}
@@ -1049,87 +870,6 @@ main.empty #intro{display:flex}
 #intro small{font-size:13px;color:#5d6f67}
 main.empty #hello{margin-bottom:14px}
 </style>`);
-})();
-</script>
-<script>
-/* تعديل الصور + تقييمها */
-(() => {
-  const EDIT = /^(?:(?:ممكن|لو سمحت|طيب|ابي|ابغي|تقدر|يا 404)\s+)*(?:ت?ضيف|ت?ضف|اضف|اضيف|ت?شيل|احذف|امسح|ت?غير|خل|حط|ت?عدل|بدل|لون|حول|البس)/;
-  const norm = t => t.replace(/[\u064B-\u0652ـ]/g, '').replace(/[أإآ]/g, 'ا').trim();
-
-  async function editImage(src, prompt) {
-    const id = chatId, stop = current = new AbortController();
-    const timer = setTimeout(() => stop.abort(), 90000);
-    busy = true; setBtn($('send'), 'stop'); $('send').ariaLabel = 'إيقاف';
-    const out = add('bot', 'جاري التعديل...');
-    try {
-      /* الموديل يقبل صورة أصغر من 512 */
-      const pic = await openImage(src), k = Math.min(1, 511 / Math.max(pic.width, pic.height)), c = document.createElement('canvas');
-      c.width = Math.round(pic.width * k); c.height = Math.round(pic.height * k);
-      c.getContext('2d').drawImage(pic, 0, 0, c.width, c.height);
-      const { data: { session } } = await db.auth.getSession();
-      const res = await fetch(URL_DB + '/functions/v1/img404', {
-        method: 'POST', signal: stop.signal,
-        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, image: c.toDataURL('image/jpeg', 0.9).split(',')[1], width: c.width, height: c.height })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.image) out.textContent = data.error || 'ما قدرت أعدل الصورة';
-      else if (id === chatId) {
-        const img = new Image(), link = document.createElement('a');
-        img.src = 'data:image/jpeg;base64,' + data.image; img.alt = prompt;
-        link.href = img.src; link.download = '404.jpg'; link.textContent = 'تحميل الصورة';
-        img.onload = () => link.scrollIntoView({ block: 'nearest' });
-        out.textContent = ''; out.append(img, link);
-        history.push({ role: 'user', content: prompt }, { role: 'assistant', content: 'عدلت لك الصورة.' });
-      }
-    } catch { out.textContent = stop.signal.aborted ? 'وقفت التعديل' : 'تعذر الاتصال، جرب مرة ثانية'; }
-    clearTimeout(timer);
-    if (id === chatId) idle();
-  }
-
-  const before = send;
-  send = async () => {
-    if (busy) return;
-    await queue;
-    const text = $('text').value.trim();
-    const last = $('list').lastElementChild?.querySelector('.bot img, img');
-    const source = pending.length === 1 ? 'data:image/jpeg;base64,' + pending[0]
-      : !pending.length && last?.closest('.bot') ? last.src : '';
-    if (!source || !EDIT.test(norm(text))) return before();
-    rec?.abort(); hush(); msg('');
-    add('me', text, [...pending]); $('text').value = ''; clearPhoto();
-    await editImage(source, text);
-  };
-
-  /* صح وغلط تحت كل صورة */
-  function rate(img) {
-    const out = img.parentElement;
-    if (out.querySelector('.rate')) return;
-    const bar = document.createElement('div'); bar.className = 'bar rate';
-    let form;
-    const yes = button(bar, 'like', '', () => { yes.classList.add('on'); no.classList.remove('on'); form?.remove(); form = null; });
-    const no = button(bar, 'x', '', () => {
-      no.classList.add('on'); yes.classList.remove('on');
-      if (form) return;
-      form = document.createElement('div'); form.className = 'bar';
-      const why = document.createElement('input'); why.placeholder = 'وش تبيني أغير؟';
-      form.append(why);
-      button(form, 'edit', 'عدّلها', () => {
-        const t = why.value.trim();
-        if (busy || !t) return;
-        form.remove(); form = null;
-        add('me', t);
-        editImage(img.src, t);
-      });
-      bar.after(form);
-    });
-    yes.ariaLabel = 'عجبني'; no.ariaLabel = 'ما عجبني';
-    out.append(bar);
-  }
-  new MutationObserver(list => list.forEach(r => r.addedNodes.forEach(x => {
-    if (x.tagName === 'IMG' && r.target.closest('.bot')) rate(x);
-  }))).observe($('list'), { childList: true, subtree: true });
 })();
 </script>
 <script>
@@ -1247,7 +987,6 @@ main.empty #hello{margin-bottom:14px}
   };
 
   const test = code => new Promise(done => {
-    return done([]); // وقفنا الفحص المخفي لأنه يعلّق الشاشة
     const frame = document.createElement('iframe');
     frame.sandbox = 'allow-scripts';
     frame.style.cssText = 'position:fixed;left:-9999px;top:0;width:390px;height:800px;border:0';
@@ -1291,14 +1030,6 @@ main.empty #hello{margin-bottom:14px}
       current = null;
       await before();
       extra = '';
-      const fixed = lastPage();
-      if (current?.byUser || id !== chatId || history.at(-1)?.content === old || !fixed || fixed === page) return;
-      msg('أتأكد من التعديل...');
-      const left = await test(fixed);
-      msg('');
-      if (!left.length || busy || id !== chatId || $('text').value.trim() || pending.length) return;
-      $('text').value = 'باقي مشاكل بعد الفحص: ' + left.join(' | ') + '. صلحها وأعطني الملف كامل.';
-      await before();
     } finally { running = false; extra = ''; msg(''); }
   };
 })();
@@ -1483,35 +1214,6 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
   const norm = t => t.replace(/[\u064B-\u0652ـ]/g, '').replace(/[أإآ]/g, 'ا').trim();
   const VERB = /(^|\s)(و?(ا|ت)?(عدل|غير|ضيف|ضف|شيل|لون|بدل|حول|كبر|صغر)(ها|ه|لي)?|احذف|امسح|خلها|خليها|خله|خليه|خل|حط|البس|لبسه)(\s|$)/;
 
-  async function edit(src, prompt) {
-    const id = chatId, stop = current = new AbortController();
-    const timer = setTimeout(() => stop.abort(), 90000);
-    busy = true; setBtn($('send'), 'stop'); $('send').ariaLabel = 'إيقاف';
-    const out = add('bot', 'جاري التعديل...');
-    try {
-      const pic = await openImage(src), k = Math.min(1, 511 / Math.max(pic.width, pic.height)), c = document.createElement('canvas');
-      c.width = Math.round(pic.width * k); c.height = Math.round(pic.height * k);
-      c.getContext('2d').drawImage(pic, 0, 0, c.width, c.height);
-      const { data: { session } } = await db.auth.getSession();
-      const res = await fetch(URL_DB + '/functions/v1/img404', {
-        method: 'POST', signal: stop.signal,
-        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, image: c.toDataURL('image/jpeg', 0.9).split(',')[1], width: c.width, height: c.height })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.image) out.textContent = data.error || 'ما قدرت أعدل الصورة (' + res.status + ')';
-      else if (id === chatId) {
-        const img = new Image(), link = document.createElement('a');
-        img.src = 'data:image/jpeg;base64,' + data.image; img.alt = prompt;
-        link.href = img.src; link.download = '404.jpg'; link.textContent = 'تحميل الصورة';
-        out.textContent = ''; out.append(img, link);
-        history.push({ role: 'user', content: prompt }, { role: 'assistant', content: 'عدلت لك الصورة.' });
-      }
-    } catch { out.textContent = stop.signal.aborted ? 'وقفت التعديل' : 'تعذر الاتصال، جرب مرة ثانية'; }
-    clearTimeout(timer);
-    if (id === chatId) idle();
-  }
-
   /* الزعل: يتصاعد ثلاث مرات ثم يطرد */
   let anger = 0, angerChat = -1;
   const angry = () => persona?.tone === 'غاضب';
@@ -1538,16 +1240,6 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
     if (busy) return;
     await queue;
     const text = $('text').value.trim(), t = norm(text);
-    const shots = $('list').querySelectorAll('.bot img');
-    const source = pending.length === 1 ? 'data:image/jpeg;base64,' + pending[0]
-      : !pending.length && shots.length ? shots[shots.length - 1].src : '';
-    const wantsEdit = VERB.test(t) && !/كود|موقع|صفحه|صفحة|لعبه|لعبة|اسم|كلام|النص/.test(t)
-      && (pending.length || /صور|خلفي|لون|خلها|خليها/.test(t) || $('list').lastElementChild?.querySelector('.bot img'));
-    if (source && wantsEdit) {
-      rec?.abort(); hush(); msg('');
-      add('me', text, [...pending]); $('text').value = ''; clearPhoto();
-      return edit(source, text);
-    }
     const id = chatId;
     await before();
     const last = history.at(-1);
@@ -1707,32 +1399,6 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
 })();
 </script>
 <script>
-/* الرسم يكمل بالسوالف بدون ما تقول ارسم */
-(() => {
-  const DREW = /^(رسمت|عدلت) لك الصورة\.?$/;
-  const style = withStyle;
-  withStyle = messages => {
-    const out = style(messages).map((m, i, all) =>
-      m.role === 'assistant' && DREW.test(m.content) && all[i - 1] ? { ...m, content: `[[IMG: ${all[i - 1].content.slice(-200)}]]` } : m);
-    const last = out.at(-1);
-    out[out.length - 1] = { ...last, content: '[مهم: التطبيق يرسم الصور فعلاً، فممنوع تقول إنك ما تقدر ترسم. إذا الرسالة تطلب صورة، أو تكمل على صورة قبلها (مثل: طيب طفل، وديناصور، خلها بالليل)، رد بسطر واحد فقط: [[IMG: وصف كامل للصورة يشمل المطلوب من قبل]]. السوالف والأسئلة العادية رد عليها عادي.]\n' + last.content };
-    return out;
-  };
-
-  const before = send;
-  send = async () => {
-    if (busy) return;
-    const text = $('text').value.trim(), prev = history.at(-1);
-    const more = text.match(/^(?:طيب|و|وبعد|كمان|بعد|الحين|بعدين)\s+(.{2,60})$/);
-    if (more && !pending.length && prev?.role === 'assistant' && DREW.test(prev.content) &&
-        !/[?؟]|وش|ليش|كيف|متى|مين|شكرا|مشكور|كفو|حلو|خل|غير|ضيف|ضف|شيل|عدل|لون|كود|موقع|لعب/.test(more[1])) {
-      $('text').value = 'ارسم لي ' + more[1];
-    }
-    return before();
-  };
-})();
-</script>
-<script>
 (()=>{
 const WANT=/3d|ثري ?دي|ثلاثي|ثلاثية|three\.?js|مجسم/i;
 const EXAMPLE=`[هذا طلب 3D. استخدم المثال كأساس للجودة وطوّر عليه حسب فكرة المستخدم، ولا تنسخ نفس اللعبة.
@@ -1759,258 +1425,445 @@ withStyle=messages=>{
 })();
 </script>
 <script>
-// 404: إذا انقطع الكود يكمله تلقائياً
-(() => {
-  const cut = t => (t.match(/```/g) || []).length % 2 === 1;
-  const before = send;
-
-  send = async () => {
-    if (busy) return before();
-    const id = chatId, size = history.at(-1);
-    await before();
-
-    const last = history.at(-1);
-    if (id !== chatId || last === size || last?.role !== 'assistant' || !cut(last.content) || current?.byUser) return;
-
-    const out = $('list').lastElementChild?.firstElementChild;
-    if (!out) return;
-    const request = history.at(-2).content;
-    let full = last.content;
-
-    busy = true;
-    const stop = current = new AbortController();
-    setBtn($('send'), 'stop');
-    msg('أكمل الكود...');
-
-    try {
-      for (let i = 0; i < 6 && cut(full) && id === chatId; i++) {
-        const { data: { session } } = await db.auth.getSession();
-        const res = await fetch(`${URL_DB}/functions/v1/call404`, {
-          method: 'POST',
-          signal: stop.signal,
-          headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            messages: [
-              { role: 'user', content: request },
-              { role: 'assistant', content: full },
-              { role: 'user', content: 'الكود انقطع. أكمل من آخر حرف بالضبط، بدون مقدمة وبدون إعادة وبدون فتح ``` جديد. وإذا خلصت سكّر بـ ```' }
-            ],
-            image: null
-          })
-        });
-        if (!res.ok) throw new Error(res.status);
-        const next = (await res.text()).replace(/^\s*```[\w+-]+\n/, '');
-        if (!next.trim()) break;
-        full += next;
-      }
-    } catch {
-      if (!stop.signal.aborted) msg('ما قدرت أكمل الكود');
-    }
-
-    if (id !== chatId) return;
-    last.content = full;
-    render(out, full, true);
-    if (cur?.turns.length) {
-      cur.turns.at(-1)[1] = full;
-      store('404chats:' + uid, chats);
-    }
-    if (!cut(full)) msg('');
-    idle();
-  };
+(()=>{
+const WANT=/(موقع|منص[ةه]|بواب[ةه]|متجر)\s*(ل)?(ال)?[أا]?لعاب|poki|بوكي|games? (site|portal)/i;
+const EXAMPLE=`[هذا طلب موقع ألعاب (مو لعبة وحدة)، فاترك تعليمات حلقة اللعب. ابنِ موقع أصلي باسم وهوية من عندك، ولا تنسخ اسم أو شعار أو صور أي موقع معروف.
+الهيكل:
+- شريط علوي صغير: الشعار، شهيرة، جديدة، بحث يفلتر فوراً.
+- شبكة بطاقات مربعة بزوايا دائرية، بأحجام متفاوتة (بعضها 2×2): grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); grid-auto-flow:dense، واسم اللعبة يظهر عند المرور.
+- صفوف تصنيفات تتمرر أفقياً (سباق، ألغاز، مغامرة، مهارة) مع زر عرض المزيد.
+- صفحة اللعبة داخل نفس الملف: مكان اللعب، ملء الشاشة، إعجاب، ألعاب مشابهة.
+- المفضلة وآخر ما لعبت (localStorage داخل try/catch).
+- خلفية ملونة مبهجة، حركة تكبير خفيفة، ويشتغل على الجوال.
+البيانات: مصفوفة واحدة للألعاب (الاسم، التصنيف، أيقونة SVG أو تدرج لوني) والبطاقات تتولد منها. سوِّ لعبتين أو ثلاث صغيرة تشتغل فعلاً، والباقي اكتب عليه قريباً، ولا تخترع أعداد لاعبين أو تقييمات.]`;
+const before=withStyle;
+withStyle=messages=>{
+  const out=before(messages),last=out.at(-1);
+  if(messages.filter(m=>m.role==='user').slice(-3).some(m=>WANT.test(m.content)))out[out.length-1]={...last,content:EXAMPLE+'\n'+last.content};
+  return out;
+};
 })();
 </script>
 <script>
-// 404: زر تصوير المعاينة وإرسالها للذكاء
+(()=>{
+const LIB={rest:['🍽️','المطاعم','منيو بأقسام وأسعار، سلة وطلب، حجز طاولة، الفروع وأوقات العمل، ألوان دافئة'],cafe:['☕','الكوفيهات','منيو مشروبات وحلا، تخصيص الطلب (حجم وحليب)، بطاقة ولاء، ألوان القهوة وتصميم هادئ'],shop:['🛍️','المتاجر','شبكة منتجات، فلترة وبحث، مقاسات، سلة وكوبون وخطوات دفع واضحة'],game:['🎮','الألعاب','حلقة لعب بحساب الوقت، لمس وكيبورد، مراحل، أصوات، خسارة وإعادة'],d3:['🧊','تصميم 3D','Three.js r128، إضاءة وظلال، مجسمات من عدة قطع، مؤثرات جزيئات'],app:['📱','التطبيقات','تنقل سفلي، شاشات واضحة، حفظ البيانات، حالات فاضية وأخطاء'],edu:['📚','التعليم','دروس واختبارات وتقدم الطالب'],salon:['💇','الصالونات','خدمات وأسعار، اختيار الموظف والموعد'],clinic:['🩺','العيادات','الأطباء والتخصصات وحجز موعد، تصميم مطمئن'],folio:['🎨','معرض الأعمال','أعمال بصور كبيرة، نبذة، مهارات، تواصل']};
+const LV={fast:['سريع','رد مختصر ومباشر بدون مقدمات.'],mid:['طبيعي',''],high:['عالي','خذ وقتك: خطط، ثم راجع عملك وصلح أخطاءه قبل التسليم.'],max:['خرافي','اشتغل بأعلى جودة ممكنة وغطِّ كل التفاصيل، وراجع كل زر ووظيفة.']};
+const BUILD=/(سو|صمم|ابني|برمج|طور|ابي|أبي|ابغى).{0,30}(موقع|متجر|تطبيق|لعب|صفحة|تصميم|منيو)/;
+const FREE=true; /* توكنات مفتوحة للتجربة: خلها false قبل النشر */
+const key=()=>'404agents:'+uid, today=()=>Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5);
+function S(){const s=load(key(),{t:15,d:today(),own:[],lv:'mid'});if(today()>s.d){s.t+=5*(today()-s.d);s.d=today();store(key(),s)}return s}
+const save=s=>store(key(),s);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);e.className=cls||'';e.textContent=text||'';return e};
+document.head.insertAdjacentHTML('beforeend',`<style>.pg{position:fixed;inset:0;z-index:35;background:#fff;overflow:auto;padding:20px}.pg>div{max-width:760px;margin:auto}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}.card{border:1px solid #d5ddd9;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}.badge{background:#d9f5e6;color:#0b7a4b;border-radius:99px;padding:2px 12px;font-size:12px;font-weight:700}.lv{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}.lv button{padding:4px 12px;font-size:13px}.lv .on{border-color:#0b7a4b;background:#e3f4ec}#list a{color:#1565d8;text-decoration:underline}.me>button{display:block;margin:6px 0 0;border:0;background:none;padding:0;color:#1565d8;font-size:13px}.code{border:0}.code>pre,.code>.bar,.code>iframe{display:none}.pdfdoc .code>pre{display:block}.file{width:100%;justify-content:flex-start;padding:16px;border-radius:16px}#dock{position:fixed;z-index:36;inset-block:0;inset-inline-end:0;width:min(560px,100%);background:#fff;box-shadow:0 0 30px #0004;display:flex;flex-direction:column;gap:8px;padding:12px}#dock pre{flex:1;overflow:auto;margin:0;direction:ltr;text-align:left;font:13px/1.5 monospace;white-space:pre-wrap}</style>`);
+
+const box=codeBox;
+codeBox=(lang,code,done)=>{const c=box(lang,code,done);const b=button(c,'file',' ملف '+(lang||'كود'),()=>openPanel(code,lang));b.className='file';return c};
+
+const page=el('div','pg');page.hidden=true;document.body.append(page);
+function paint(){const s=S();page.textContent='';const w=el('div');page.append(w);
+ button(w,'x','رجوع',()=>page.hidden=true);w.append(el('h2','','الإيجنت'),el('p','',`رصيدك ${FREE?'∞':s.t} توكن • يزيد 5 كل يوم الساعة 12 بالليل • تقدر تربط 2 بس`));
+ if(s.own.length){w.append(el('h3','','إيجنتاتي'));const g=el('div','grid');w.append(g);s.own.forEach(a=>{const c=el('div','card'),[i,n]=LIB[a.k];const ico=el('span','ico');ico.innerHTML=ic('ag_'+a.k);c.append(ico,el('b','',a.name),el('small','','إيجنت '+n));if(a.on)c.append(el('span','badge','مربوط'));button(c,'bot','تكلم معه',()=>{page.hidden=true;$('new').click();window.useAgent({k:a.k,name:a.name})});button(c,'',a.on?'فصل':'ربط',()=>{link(a,!a.on);paint()});g.append(c)})}
+ w.append(el('h3','','الجاهزين'));const g=el('div','grid');w.append(g);
+ for(const[k,[i,n,x]]of Object.entries(LIB)){const c=el('div','card');const ico=el('span','ico');ico.innerHTML=ic('ag_'+k);c.append(ico,el('b','','إيجنت '+n),el('small','',x));button(c,'','شراء بـ 15 توكن',()=>{const s=S();if(!FREE&&s.t<15)return alert('رصيدك ما يكفي');const name=(prompt('وش تسمي الإيجنت؟')||'').replace(/[\[\]\n]/g,'').trim().slice(0,20);if(!name)return;if(!FREE)s.t-=15;s.own.push({k,name,on:s.own.filter(a=>a.on).length<2});save(s);paint()});g.append(c)}}
+function link(a,on){const s=S(),m=s.own.find(x=>x.name===a.name&&x.k===a.k);if(on&&s.own.filter(x=>x.on).length>=2)return alert('أقصى شي 2، افصل واحد أول');m.on=on;save(s)}
+const open=()=>{};
+const nav=el('button');nav.type='button';setBtn(nav,'bot','إيجنت');window.openAgents=open;window.agentInfo=k=>LIB[k];window.levelRule=()=>LV[S().lv][1];window.getLv=()=>S().lv;nav.onclick=open;
+const bar=el('div','lv');document.querySelector('footer').before(bar);
+function levels(){const cur=uid?S().lv:'mid';bar.textContent='';for(const[k,[n]]of Object.entries(LV)){const b=button(bar,'',n,()=>{const s=S();s.lv=k;save(s);levels()});if(k===cur)b.className='on';if(k==='max')b.append(' ',el('span','badge','الأعلى'))}}
+const plus=el('button','sq','+');plus.type='button';plus.ariaLabel=plus.title='المستويات';plus.style.fontSize='24px';
+$('text').before(plus);document.body.append(bar);bar.hidden=true;
+plus.onclick=e=>{e.stopPropagation();levels();const r=plus.getBoundingClientRect();bar.style.bottom=(innerHeight-r.top+8)+'px';bar.style.left=Math.max(8,Math.min(innerWidth-268,r.left-110))+'px';bar.hidden=!bar.hidden};
+document.addEventListener('click',e=>{if(!bar.contains(e.target))bar.hidden=true});bar.addEventListener('click',e=>{if(e.target.closest('button'))bar.hidden=true});
+document.head.insertAdjacentHTML('beforeend',`<style>
+.lv{position:fixed;z-index:30;width:260px;flex-direction:column;background:#fff;border:1px solid #d5ddd9;border-radius:18px;padding:8px;box-shadow:0 12px 40px #0003}
+.lv button{display:grid;grid-template-columns:1fr auto;justify-items:start;text-align:start;border:0;padding:10px 12px;font-size:15px}
+.lv button::after{grid-column:1/-1;font-size:12px;color:#6b7d75}
+.lv button:nth-child(1)::after{content:'رد قصير ومباشر'}.lv button:nth-child(2)::after{content:'للاستخدام اليومي'}.lv button:nth-child(3)::after{content:'يراجع ويصلح قبل ما يسلّم'}.lv button:nth-child(4)::after{content:'يطوّر طلبك لمواصفات كاملة'}
+.pg{background:#f4f8f6}.pg>div>h2{margin:12px 0 0;padding:28px 20px 8px;background:linear-gradient(135deg,#0d3b2b,#0b7a4b);color:#fff;border-radius:22px 22px 0 0;font-size:28px}
+.pg>div>p{margin:0 0 18px;padding:0 20px 24px;background:linear-gradient(135deg,#0d3b2b,#0b7a4b);color:#d9f5e6;border-radius:0 0 22px 22px}
+.pg .card{background:#fff;border-color:#e2ebe7;border-radius:20px;padding:18px;transition:transform .15s,box-shadow .15s}.pg .card:hover{transform:translateY(-3px);box-shadow:0 10px 26px #0b7a4b22}
+.pg .card .ico{font-size:28px;width:54px;height:54px;border-radius:16px;background:#e3f4ec;display:grid;place-items:center}
+.pg .card small{color:#5d6f67;line-height:1.6;flex:1}.pg .card button{background:#0b7a4b;color:#fff;border:0}.pg .badge{align-self:flex-start}
+</style>`);
+db.auth.onAuthStateChange(()=>setTimeout(levels,100));
+
+let plan='';
+const style=withStyle;
+withStyle=ms=>{const out=style(ms),last=out.at(-1),s=S(),q=ms.at(-1).content;let add=LV[s.lv][1];
+ const team=[];
+ if(team.length&&BUILD.test(q))add+=` ابدأ ردك بسطر: "تمام، بكلم ${team.map(a=>a.name).join(' و ')} يساعدوني". ثم طبّق خبرتهم: ${team.map(a=>a.name+' خبير '+LIB[a.k][1]+': '+LIB[a.k][2]).join(' | ')}.`;
+ if(plan)add+=' المواصفات المطورة للطلب: '+plan;
+ if(add)out[out.length-1]={...last,content:`[${add}]\n${last.content}`};return out};
+
+async function expand(q){const{data:{session}}=await db.auth.getSession();const r=await fetch(URL_DB+'/functions/v1/call404',{method:'POST',signal:AbortSignal.timeout(6e4),headers:{apikey:KEY,Authorization:'Bearer '+session?.access_token,'Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:'حوّل هذا الطلب إلى مواصفات مفصلة (الأقسام، الوظائف، التصميم، الحالات) بنقاط مختصرة، بدون كود: '+q}],image:null})});return r.ok?(await r.text()).slice(0,2500):''}
+
+function command(q){
+ if(q.length>40)return false;const t=q.replace(/[أإآ]/g,'ا').replace(/ة/g,'ه');
+ const tone=Object.keys(TONES).find(k=>t.includes(k.replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ّ/g,'')));
+ const own=S().own.find(a=>t.includes(a.name.replace(/[أإآ]/g,'ا').replace(/ة/g,'ه')));
+ const url=q.match(/^\s*افتح\s+(https?:\/\/\S+)/);
+ if(url)window.open(url[1],'_blank','noopener');
+ else if(/^(غير|بدل) (اسلوبك|الاسلوب)/.test(t)){if(tone){persona.tone=tone;store('404persona:'+uid,persona);paintSettings()}else $('gear').click()}
+ else if(/^افتح (ال)?(اعدادات|الاعدادات)/.test(t))$('gear').click();
+ else if(/^افتح (ال)?ايجنت/.test(t))open();
+ else if(own&&/^(اربط|افصل)/.test(t))link(own,t.startsWith('اربط'));
+ else if(/^(افتح |سو )?(محادثه|دردشه) جديده$/.test(t))$('new').click();
+ else{const k=Object.keys(LV).find(k=>/^(خل|غير|حط) /.test(t)&&t.includes('المستوى')&&t.includes(LV[k][0]));if(!k)return false;const s=S();s.lv=k;save(s);levels()}
+ return true}
+
+let working=false,fixes=0;
+const go=send;
+send=async()=>{if(busy||working)return;const q=$('text').value.trim();
+ if(q&&!pending.length&&command(q)){$('text').value='';msg('تم ✓');setTimeout(()=>msg(''),1500);return}
+ const lv=S().lv,build=BUILD.test(q),chat=chatId;if(!q.startsWith('الكود'))fixes=0;
+ working=true;
+ try{await go();
+ }finally{working=false;plan=''}};
+
+})();
+</script>
+<style>
+#menu{display:inline-flex}
+@media(min-width:761px){#app.noside>aside,#app.previewing>aside{display:none}}
+#panel{width:min(50%,700px);flex-shrink:0;display:flex;flex-direction:column;gap:8px;padding:10px;background:#f4f7f6;border-inline-end:1px solid #d5ddd9}
+#panel .bar{padding:0}#panel .view{flex:1;min-height:0;display:flex;background:#fff;border-radius:12px;overflow:hidden}
+#panel .view>div{flex:1;display:flex;min-width:0}#panel iframe{flex:1;width:100%;border:0}
+#panel pre{flex:1;margin:0;padding:12px;overflow:auto;direction:ltr;text-align:left;font:13px/1.6 monospace;white-space:pre-wrap}
+@media(max-width:760px){#panel{position:fixed;inset:0;width:100%;z-index:36}}
+#agentbar{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:6px 10px;margin:0 auto;max-width:760px}
+#agentbar button{font-size:13px;padding:6px 10px}#agentbar b{display:flex;align-items:center;gap:6px;color:#0b7a4b}
+main.empty:has(#agentbar:not([hidden])) #intro{display:none}
+</style>
+<script>
+/* اللوحة الجانبية + الإيجنت */
 (() => {
-  const SHOT = `<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"><\/script><script>
-addEventListener('message', async e => {
-  if (e.data !== 'shot404') return;
-  try {
-    const c = await html2canvas(document.body, { width: innerWidth, height: innerHeight, x: scrollX, y: scrollY, scale: 1 });
-    parent.postMessage({ shot404: c.toDataURL('image/jpeg', 0.7) }, '*');
-  } catch { parent.postMessage({ shot404: '' }, '*'); }
-});<\/script>`;
-  let frame, wrap;
-  const open = openPreview;
-  openPreview = code => {
-    open(code);
-    wrap = document.body.lastElementChild;
-    frame = wrap.querySelector('iframe');
-    if (!frame) return;
-    frame.srcdoc += SHOT;
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = '📷 صوّر وأرسل للذكاء';
-    b.style.cssText = 'border-radius:0;border:0;padding:10px';
-    b.onclick = () => frame.contentWindow.postMessage('shot404', '*');
-    wrap.insertBefore(b, frame);
-  };
-  addEventListener('message', e => {
-    if (!frame || e.source !== frame.contentWindow || typeof e.data?.shot404 !== 'string') return;
-    const data = e.data.shot404;
-    if (!data.startsWith('data:image/jpeg;base64,')) return alert('ما قدرت أصور، خذ سكرين شوت من جهازك وارفعها');
-    wrap.remove();
-    pending.push(data.split(',')[1]);
-    paintPreview();
-    $('text').value = 'هذي صورة الموقع من المعاينة، شوفها وصلح مشاكل الكود: ';
-    $('text').focus();
+  const app = $('app'), main = document.querySelector('main');
+  try { app.classList.toggle('noside', localStorage.getItem('404noside') === '1'); } catch {}
+  $('menu').addEventListener('click', () => {
+    if (innerWidth <= 760) return;
+    if ($('panel')) { $('panel').remove(); app.classList.remove('previewing', 'noside'); }
+    else app.classList.toggle('noside');
+    try { localStorage.setItem('404noside', app.classList.contains('noside') ? '1' : '0'); } catch {}
   });
-  const style = withStyle;
-  withStyle = messages => {
-    const out = style(messages), last = out.at(-1);
-    if (/كود|موقع|صفح|لعب|تطبيق|```/.test(messages.at(-1).content))
-      out[out.length - 1] = { ...last, content: '[الكود لازم يشتغل خفيف على الجوال: ممنوع حلقات ما تنتهي، الحركة بـ requestAnimationFrame فقط، وقلل الجزيئات والظلال.]\n' + last.content };
-    return out;
-  };
-})();
-</script>
-<script>
-// 404: الطور الخرافي + مؤقت
-(() => {
-  let on = false, notes = '', running = false, stage = '';
-  const footer = document.querySelector('footer');
-  const toggle = document.createElement('button');
-  toggle.type = 'button';
-  toggle.textContent = '🔥';
-  toggle.className = 'sq';
-  toggle.title = toggle.ariaLabel = 'الطور الخرافي';
-  toggle.onclick = () => {
-    on = !on;
-    toggle.style.background = on ? '#2ee59d' : '';
-    msg(on ? 'الطور الخرافي شغال: أدق بس أبطأ' : '');
-    setTimeout(() => msg(''), 2500);
-  };
-  footer.prepend(toggle);
 
-  const chip = document.createElement('div');
-  chip.hidden = true;
-  chip.style.cssText = 'align-self:center;font:13px system-ui;color:#0b7a4b;background:#e3f4ec;border-radius:20px;padding:4px 12px;margin:4px';
-  footer.before(chip);
-  let start = 0;
-  setInterval(() => {
-    if (!busy && !running) { start = 0; chip.hidden = true; return; }
-    start ||= Date.now();
-    const t = Math.floor((Date.now() - start) / 1000);
-    chip.textContent = '⏱ ' + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0') + (stage ? ' · ' + stage : '');
-    chip.hidden = false;
-  }, 500);
+  let last = null;
+  const reopen = document.createElement('button');
+  reopen.type = 'button'; reopen.hidden = true; setBtn(reopen, 'eye', 'المعاينة');
+  reopen.onclick = () => $('panel') ? closePanel() : last && openPanel(...last);
+  document.querySelector('header').append(reopen);
+  const closePanel = () => { $('panel')?.remove(); app.classList.remove('previewing'); };
 
-  const call = async (body, signal) => {
-    const { data: { session } } = await db.auth.getSession();
-    const res = await fetch(URL_DB + '/functions/v1/call404', {
-      method: 'POST', signal,
-      headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+  window.openPanel = (code, lang = '') => {
+    closePanel();
+    last = [code, lang]; reopen.hidden = false;
+    const isPage = /^\s*<(!doctype|html|svg)/i.test(code) || /^(html|svg)$/i.test(lang);
+    const panel = document.createElement('section'), bar = document.createElement('div'), view = document.createElement('div');
+    panel.id = 'panel'; bar.className = 'bar'; view.className = 'view';
+    const show = preview => {
+      const box = document.createElement('div');
+      if (preview) {
+        const f = document.createElement('iframe'), dt = code.match(/^\s*<!doctype[^>]*>/i)?.[0] || '';
+        f.sandbox = 'allow-scripts allow-downloads';
+        f.srcdoc = dt + (window.previewTag || '') + code.slice(dt.length);
+        box.append(f);
+      } else { const p = document.createElement('pre'); p.textContent = code; box.append(p); }
+      view.replaceChildren(box);
+    };
+    if (isPage) { button(bar, 'play', 'معاينة', () => show(true)); button(bar, 'file', 'الكود', () => show(false)); }
+    button(bar, 'copy', 'نسخ', b => copy(b, code));
+    button(bar, 'file', 'تحميل', () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([code]));
+      a.download = isPage ? '404.html' : /sql/i.test(lang) ? 'database.sql' : /^(js|javascript)$/i.test(lang) ? 'script.js' : '404.txt';
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
-    if (!res.ok) throw new Error(res.status);
-    return res;
+    button(bar, 'x', 'إغلاق', closePanel);
+    panel.append(bar, view);
+    show(isPage);
+    app.classList.add('previewing');
+    app.insertBefore(panel, main);
   };
-  const page = t => t?.match(/```html[^\S\n]*\n([\s\S]*?)```/i)?.[1];
+  openPreview = code => openPanel(code, 'html');
 
-  // لقطة للموقع (على الكمبيوتر فقط عشان ما يعلق الجوال)
-  const shoot = code => new Promise(done => {
-    if (/android|iphone|ipad|ipod/i.test(navigator.userAgent)) return done(null);
-    const frame = document.createElement('iframe');
-    frame.sandbox = 'allow-scripts';
-    frame.style.cssText = 'position:fixed;left:-9999px;top:0;width:390px;height:800px;border:0';
-    const finish = v => { clearTimeout(timer); removeEventListener('message', hear); frame.remove(); done(v); };
-    const hear = e => { if (e.source === frame.contentWindow && 'snap404' in (e.data || {})) finish(e.data.snap404); };
-    const timer = setTimeout(() => finish(null), 8000);
-    addEventListener('message', hear);
-    frame.srcdoc = code + `<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"><\/script><script>
-setTimeout(async () => {
-  try { const c = await html2canvas(document.body, { width: 390, height: 800, scale: 1 });
-    parent.postMessage({ snap404: c.toDataURL('image/jpeg', 0.7).split(',')[1] }, '*');
-  } catch { parent.postMessage({ snap404: null }, '*'); }
-}, 1500);<\/script>`;
-    document.body.append(frame);
-  });
+  /* كل إيجنت: خبرته وطريقة شغله ومهامه */
+  const AGENTS = {
+    rest: ['مستشار مطاعم: هندسة المنيو، تكلفة الطبق وهامش الربح، التشغيل والطلبات', ['احسب لي تكلفة طبق', 'رتّب لي المنيو', 'سو لي نظام طلبات']],
+    cafe: ['خبير كوفيهات: وصفات ومعايرة القهوة، تسعير المشروبات، الولاء', ['سعّر لي مشروباتي', 'خطة بطاقة ولاء', 'سو لي منيو كوفي']],
+    shop: ['خبير تجارة إلكترونية: صفحات المنتج، التسعير، الدفع والشحن، التحويل', ['اكتب وصف منتج', 'خطة إطلاق متجري', 'سو لي متجر كامل']],
+    game: ['مطور ألعاب: حلقة اللعب، التوازن، اللمس والأداء', ['اقترح لي فكرة لعبة', 'سو لي لعبة', 'صلح لي لعبتي']],
+    d3: ['مطور Three.js: المشاهد والإضاءة والأداء على الجوال', ['سو مشهد 3D', 'سو لعبة سباق 3D', 'حسّن أداء المشهد']],
+    app: ['مهندس تطبيقات ويب: تجربة المستخدم، قواعد البيانات، تسجيل الدخول', ['خطط لي تطبيقي', 'صمم قاعدة البيانات', 'سو تطبيق كامل']],
+    edu: ['معلم ومصمم مناهج: يشرح بالتدريج ويختبر الفهم ويصحح', ['اشرح لي درس', 'اختبرني', 'سو لي خطة مذاكرة']],
+    salon: ['خبير صالونات: الخدمات والتسعير وجدولة المواعيد', ['سعّر خدماتي', 'نظّم المواعيد', 'سو نظام حجز']],
+    clinic: ['خبير تشغيل عيادات: المواعيد وخصوصية بيانات المرضى. لا يشخص ولا يصف علاج', ['نظّم مواعيد العيادة', 'رسالة تذكير للمرضى', 'سو نظام حجز']],
+    folio: ['مستشار معرض أعمال: اختيار الأعمال وكتابة النبذة وعرضها', ['اكتب نبذتي', 'رتّب أعمالي', 'سو لي موقع أعمالي']]
+  };
+  const BUILD = /(سو|صمم|ابني|برمج|طور|ابي|أبي|ابغى).{0,30}(موقع|متجر|تطبيق|لعب|صفحة|تصميم|منيو|نظام|حجز)/;
+  const ALL = 'سلّم كل شي مرة وحدة بنفس الرد بدون ما تنتظر يطلب: ملف ```html كامل فيه CSS وجافا سكربت، وإذا فيه بيانات تنحفظ أعط معه ملف ```sql كامل لـ Supabase (الجداول والعلاقات وسياسات RLS) وخطوات تشغيل قصيرة. الصفحة لازم تشتغل ببيانات تجريبية واضحة قبل ربط القاعدة، ولا تحط مفاتيح سرية. للصور الفوتوغرافية لا تحط روابط، اكتب src="PHOTO:وصف إنجليزي دقيق للشي المطلوب" بدون علامات تنصيص أو أقواس داخل الوصف (8 صور مختلفة بالكثير).';
+  let agent = null;
+  const bar = document.createElement('div'); bar.id = 'agentbar'; bar.hidden = true;
+  document.querySelector('footer').before(bar);
+  function paint() {
+    bar.textContent = ''; bar.hidden = !agent;
+    if (!agent) return;
+    const name = document.createElement('b');
+    name.innerHTML = ic('ag_' + agent.k); name.append(agent.name + '، إيجنت ' + agentInfo(agent.k)[1]);
+    bar.append(name);
+    button(bar, 'x', '', () => $('new').click()).ariaLabel = 'اطلع من الإيجنت';
+    if (!$('list').childElementCount) for (const t of AGENTS[agent.k][1]) button(bar, '', t, () => { $('text').value = t; send(); });
+  }
+  window.teamFor = () => [];
+  window.useAgent = () => {};
+  new MutationObserver(paint).observe($('list'), { childList: true });
 
   const style = withStyle;
   withStyle = messages => {
-    const out = style(messages);
-    if (notes) out.at(-1).content = '[أفكار من بحث في مواقع مشابهة. خذ منها الأقسام والميزات فقط، ولا تنسخ كود أو نصوص أو شعارات: ' + notes.replace(/[\[\]]/g, '') + ']\n' + out.at(-1).content;
-    return out;
+    const now = messages.at(-1), build = BUILD.test(now.content);
+    if (!agent) {
+      const out = style(messages);
+      if (build) out[out.length - 1] = { ...out.at(-1), content: `[${ALL}]\n` + out.at(-1).content };
+      return out;
+    }
+    const keep = messages.findLastIndex(m => m.role === 'assistant' && m.content.includes('```'));
+    const older = messages.slice(0, -1).map((m, i) => i !== keep && m.role === 'assistant' ? { ...m, content: m.content.replace(/```[\s\S]*?(```|$)/g, '[كود سابق]') } : m);
+    const rules = `أنت "${agent.name}"، إيجنت ذكاء اصطناعي من 404. تخصصك: ${AGENTS[agent.k][0]}. تكلم بلهجة سعودية. اشتغل كخبير فعلي: إذا ناقصك معلومة مهمة اسأل عنها (سؤالين بالكثير)، وإلا نفّذ على طول وأعط نتيجة جاهزة للاستخدام بأرقام وخطوات مبنية على كلام المستخدم. لا تخترع أرقام أو حقائق، ولا تقول إنك سويت شي برا المحادثة. ${levelRule()}` + (build ? ' ' + ALL : '');
+    return [...older, { role: 'user', content: `[${rules}]\n${now.content}` }];
   };
+  const before = send;
+  send = async () => {
+    if (!agent) return before();
+    if (busy) return;
+    const a = agent;
+    await baseSend();
+    if (cur && agent === a) { cur.agent = a; store('404chats:' + uid, chats); }
+  };
+})();
+</script>
+<script>
+/* الصور + الوضع الاحترافي */
+(() => {
+  const BUILD = /(سو|صمم|ابني|برمج|طور|ابي|أبي|ابغى|عدل|غير|ضيف|صلح).{0,30}(موقع|متجر|تطبيق|لعب|صفحة|صفحه|تصميم|منيو|نظام|حجز)/;
+  const HTML = /```html[^\S\n]*\n([\s\S]*?)(?:```|$)/i;
+  const NONE = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 3"><rect width="4" height="3" fill="#dde5e1"/></svg>');
+  const post = async (fn, body, signal) => {
+    const { data: { session } } = await db.auth.getSession();
+    const r = await fetch(URL_DB + '/functions/v1/' + fn, { method: 'POST', signal, headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(fn + ' ' + r.status);
+    return r;
+  };
+  /* بديل من المتصفح: يبحث في ويكيميديا، والذكاء يشوف المرشحين ويختار */
+  async function pickPhoto(q) {
+    const find = async words => {
+      const r = await fetch('https://commons.wikimedia.org/w/api.php?origin=*&action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url&iiurlwidth=960&gsrsearch=' + encodeURIComponent('filetype:bitmap ' + words), { signal: AbortSignal.timeout(15000) });
+      return Object.values((await r.json()).query?.pages || {}).map(x => x.imageinfo[0].thumburl);
+    };
+    let urls = await find(q);
+    if (!urls.length) urls = await find(q.split(' ').slice(-2).join(' '));
+    const got = (await Promise.all(urls.map(async url => {
+      try { return { url, data: await shrink(await (await fetch(url, { signal: AbortSignal.timeout(10000) })).blob()) }; }
+      catch { return null; }
+    }))).filter(Boolean);
+    if (!got.length) return '';
+    const grid = got.length > 1 ? await merge(got.map(x => x.data)) : got[0].data;
+    const answer = await (await post('call404', { messages: [{ role: 'user', content: 'الصور مرقمة (إذا وحدة فرقمها 1). أي رقم يوضح فعلاً: "' + q + '"؟ رد بالرقم فقط، أو 0 إذا ولا وحدة.' }], image: grid }, AbortSignal.timeout(60000))).text();
+    return got[Number(answer.match(/\d+/)?.[0]) - 1]?.url || '';
+  }
+  async function photos(text) {
+    const qs = [...new Set([...text.matchAll(/PHOTO:([^"'()<>`\n]+)/g)].map(m => m[1]))];
+    if (!qs.length) return text;
+    let urls = [];
+    try { urls = (await (await post('pic404-ts', { queries: qs.slice(0, 4) }, AbortSignal.timeout(90000))).json()).urls; }
+    catch (e) { console.warn('pic404', e.message); }
+    for (const [i, q] of qs.slice(0, 4).entries()) if (!urls[i]) urls[i] = await pickPhoto(q).catch(() => '');
+    if (!urls.some(Boolean)) msg('ما لقيت صور مناسبة');
+    return text.replace(/PHOTO:([^"'()<>`\n]+)/g, (_, q) => (urls[qs.indexOf(q)] || NONE).replace(/["'<> ]/g, c => '%' + c.charCodeAt(0).toString(16)).replace(/\(/g, '%28').replace(/\)/g, '%29'));
+  }
+
+  /* يشغل الصفحة، يضغط الأزرار والمفاتيح، ويصور الـ canvas */
+  const probe = () => {
+    const errors = [], note = e => errors.length < 8 && errors.push(String(e).slice(0, 200));
+    addEventListener('error', e => note(e.message + ' (سطر ' + e.lineno + ')'));
+    addEventListener('unhandledrejection', e => note(e.reason));
+    window.alert = () => {}; window.confirm = () => false; window.prompt = () => null;
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (t, o) { return get.call(this, t, /webgl/.test(t) ? { ...o, preserveDrawingBuffer: true } : o); };
+    addEventListener('load', () => setTimeout(() => {
+      [...document.querySelectorAll('button')].slice(0, 8).forEach(b => b.click());
+      for (const code of ['Enter', 'Space', 'KeyW', 'ArrowUp', 'ArrowRight']) {
+        const key = code === 'Space' ? ' ' : code.replace('Key', '').replace(/^W$/, 'w');
+        dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true }));
+        setTimeout(() => dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true })), 600);
+      }
+      setTimeout(() => {
+        let shot = '';
+        try {
+          const c = document.querySelector('canvas');
+          if (c) { const x = document.createElement('canvas'); x.width = 480; x.height = 480 * c.height / c.width; x.getContext('2d').drawImage(c, 0, 0, x.width, x.height); shot = x.toDataURL('image/jpeg', .7).split(',')[1]; }
+        } catch {}
+        parent.postMessage({ pro404: { errors, shot } }, '*');
+      }, 1500);
+    }, 1200));
+  };
+  const tryPage = code => new Promise(done => {
+    const f = document.createElement('iframe'), box = document.createElement('div');
+    f.sandbox = 'allow-scripts';
+    f.style.cssText = 'position:fixed;left:0;top:0;width:390px;height:700px;border:0;z-index:-1';
+    const end = r => { clearTimeout(t); removeEventListener('message', hear); box.remove(); done(r); };
+    const hear = e => { if (e.source === f.contentWindow && e.data?.pro404) end(e.data.pro404); };
+    const t = setTimeout(() => end({ errors: ['الصفحة علقت أو ما اكتمل تحميلها'], shot: '' }), 15000);
+    addEventListener('message', hear);
+    const dt = code.match(/^\s*<!doctype[^>]*>/i)?.[0] || '';
+    f.srcdoc = dt + '<script>(' + probe + ')()<\/script>' + code.slice(dt.length);
+    box.append(f); document.body.append(box);
+  });
+
+  async function pro(q) {
+    const id = chatId, stop = current = new AbortController();
+    busy = true; setBtn($('send'), 'stop'); msg('');
+    add('me', q); $('text').value = '';
+    const out = add('bot', '');
+    const alive = () => { if (id !== chatId || stop.signal.aborted) throw new Error('stop'); };
+    const step = t => { alive(); out.textContent += (out.textContent ? ' ✓\n' : '') + t; out.scrollIntoView({ block: 'nearest' }); };
+    const ask = async (content, image = null) => {
+      const timer = setTimeout(() => stop.abort(), 300000);
+      try { const t = await (await post('call404', { messages: [{ role: 'user', content }], image }, stop.signal)).text(); alive(); return t; }
+      finally { clearTimeout(timer); }
+    };
+    let reply = '';
+    try {
+      const old = history.map(m => m.role === 'assistant' && m.content.match(HTML)?.[1]).filter(Boolean).at(-1);
+      const current_ = old ? '\nالكود الحالي (عدل عليه):\n```html\n' + old + '\n```' : '';
+      step('استلمت طلبك');
+      const agents = async (stage, content) => {
+        const body = { stage, messages: [{ role: 'user', content }] };
+        let text = '';
+        try {
+          const reader = (await post('agent404', body, stop.signal)).body.getReader(), decoder = new TextDecoder();
+          const base = out.textContent;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            text += decoder.decode(value, { stream: true });
+            alive();
+            out.textContent = base + ' (' + text.length + ' حرف)';
+          }
+        } catch (e) { if (stop.signal.aborted || id !== chatId) throw e; console.warn('agent404', e.message); }
+        if (text.trim()) return text.trim();
+        return (await (await post('ai404', body, stop.signal)).text()).trim();
+      };
+      step('أبني المشروع');
+      reply = await agents('build', 'الطلب: ' + q + current_ + '\n' + window.askRule); alive();
+      const asks = reply.match(/```ask[\s\S]*?```/)?.[0] || '';
+      let code = reply.match(HTML)?.[1];
+      if (code) {
+        const sql = reply.match(/```sql[\s\S]*?```/i)?.[0] || '';
+        step('أجرب قبل ما أعطيك');
+        code = await photos(code);
+        let r = await tryPage(code); alive();
+        if (!/<\/html>/i.test(code)) r.errors.push('الكود انقطع قبل نهايته، أعد كتابته كامل بشكل أقصر');
+        if (r.errors.length) {
+          const fixed = (await agents('build', 'أصلح هذي الأخطاء وأعط ملف ```html كامل: ' + r.errors.join(' | ') + '\n```html\n' + code + '\n```')).match(HTML)?.[1];
+          if (fixed) { code = await photos(fixed); r = await tryPage(code); alive(); }
+        }
+        reply = (r.errors.length ? 'خلصت، بس التجربة لقت: ' + r.errors.join(' | ') : 'خلصت وجربته، وما ظهرت أخطاء تشغيل.') + '\n```html\n' + code + '\n```' + (sql ? '\n' + sql : '') + (asks ? '\n' + asks : '');
+      }
+    } catch (e) {
+      if (id !== chatId) return;
+      if (!HTML.test(reply)) reply = stop.signal.aborted ? 'وقفت الشغل' : 'وقف الشغل: ' + e.message;
+    }
+    if (id !== chatId) return;
+    render(out, reply);
+    history.push({ role: 'user', content: q }, { role: 'assistant', content: reply });
+    if (!cur) { cur = { id: Date.now(), title: q.slice(0, 40), turns: [] }; chats.unshift(cur); }
+    cur.turns.push([q, reply]);
+    store('404chats:' + uid, chats); paintChats(); idle();
+  }
 
   const before = send;
   send = async () => {
-    if (busy || running) return before();
-    const text = $('text').value.trim();
-    const build = /(سو|ابني|صمم|برمج|ابي|أبي|ابغى|أبغى)[\s\S]{0,30}(موقع|متجر|صفحة|صفحه|لعبة|لعبه|تطبيق)/.test(text);
-    if (!on || !build || pending.length) return before();
-    running = true;
-    const id = chatId;
-    try {
-      stage = 'يبحث في الإنترنت';
-      busy = true;
-      const search = current = new AbortController();
-      setBtn($('send'), 'stop');
-      try {
-        const res = await call({ messages: [{ role: 'user', content: text }], research: true }, search.signal);
-        if (res.headers.get('content-type')?.includes('json')) notes = (await res.json()).notes || '';
-      } catch { /* نكمل بدون بحث */ }
-      busy = false;
-      if (id !== chatId) return;
-      if (search.signal.aborted) return idle();
-
-      stage = 'يكتب الكود';
-      await before();
-      notes = '';
-      const last = history.at(-1);
-      const first = last?.role === 'assistant' && page(last.content);
-      if (id !== chatId || !first || current?.byUser) return;
-      const out = $('list').lastElementChild?.firstElementChild;
-
-      busy = true;
-      const stop = current = new AbortController();
-      setBtn($('send'), 'stop');
-      stage = 'يصور الموقع';
-      const image = await shoot(first);
-      if (id !== chatId || stop.signal.aborted) return;
-      stage = 'يحسّن النسخة الثانية';
-      const res = await call({
-        messages: [
-          { role: 'user', content: text },
-          { role: 'assistant', content: last.content },
-          { role: 'user', content: 'راجع الكود' + (image ? ' وصورة الموقع' : '') + ' وحسّن التصميم والميزات وأصلح الأخطاء، وأعطني ملف HTML كامل وخفيف على الجوال داخل ```html' }
-        ],
-        image
-      }, stop.signal);
-      const better = await res.text();
-      if (id === chatId && page(better) && out) {
-        last.content = better;
-        render(out, better, true);
-        if (cur?.turns.length) { cur.turns.at(-1)[1] = better; store('404chats:' + uid, chats); }
-      }
-    } catch {
-      msg('ما قدرت أحسّن، خليت لك النسخة الأولى');
-    } finally {
-      running = false; notes = ''; stage = '';
-      if (id === chatId) idle();
-    }
+    if (busy) return;
+    const q = $('text').value.trim(), id = chatId;
+    const built = history.some(m => m.role === 'assistant' && /```html/i.test(m.content));
+    if (!pending.length && (BUILD.test(q) || (built && /عدل|غير|ضيف|ضف|صلح|طور|حسن|خل|ما يشتغل|خطأ|خربان/.test(q)))) return pro(q);
+    await before();
+    const last = history.at(-1);
+    if (id !== chatId || busy || last?.role !== 'assistant' || !last.content.includes('PHOTO:')) return;
+    const out = $('list').lastElementChild.firstElementChild;
+    last.content = await photos(last.content);
+    if (id !== chatId) return;
+    render(out, last.content);
+    if (cur?.turns.length) { cur.turns.at(-1)[1] = last.content; store('404chats:' + uid, chats); }
+  };
+})();
+</script>
+<script>
+/* مين صنعك: رد ثابت من الصفحة، ما يستهلك الحصة */
+(() => {
+  const WHO = /^(?:(?:مين|من)\s+(?:اللي\s+)?(?:صنعك|طورك|سواك|برمجك|صممك)|(?:صنعك|طورك|سواك|برمجك|صممك)\s+(?:مين|من))\s*[?؟]*$/;
+  const before = send;
+  send = async () => {
+    const q = $('text').value.trim();
+    if (busy || pending.length || !WHO.test(q.replace(/[\u064B-\u0652]/g, ''))) return before();
+    const reply = 'صنعني عبدالعزيز من فريق ASF.';
+    hush(); msg(''); add('me', q); $('text').value = '';
+    render(add('bot', ''), reply);
+    history.push({ role: 'user', content: q }, { role: 'assistant', content: reply });
+    if (!cur) { cur = { id: Date.now(), title: q.slice(0, 40), turns: [] }; chats.unshift(cur); }
+    cur.turns.push([q, reply]);
+    store('404chats:' + uid, chats); paintChats();
   };
 })();
 </script>
 <style>
-.key{display:inline-block;background:#e6e8e8;border-radius:6px;padding:0 8px;font-weight:700;font-size:1.12em}
-.code{border:2px solid #0b7a4b}
-.code > .bar:first-child{background:#e3f4ec;border-bottom:2px solid #0b7a4b;align-items:center}
-.codetag{display:inline-flex;align-items:center;gap:6px;color:#0b7a4b;font-weight:700;margin-inline-end:auto}
+.ask{display:flex;flex-direction:column;gap:10px;margin-top:10px;white-space:normal}
+.ask fieldset{border:1px solid #d5ddd9;border-radius:14px;margin:0;padding:10px 12px}
+.ask label{display:flex;align-items:center;gap:8px;padding:5px 0;cursor:pointer}
+.ask input{accent-color:#0b7a4b;width:18px;height:18px;margin:0}
+.pdfdoc .ask{display:none}
 </style>
 <script>
-// 404: شعار الكود + إبراز المهم
+/* قائمة أسئلة تحت الرد */
 (() => {
-  const box = codeBox;
-  codeBox = (lang, code, done) => {
-    const el = box(lang, code, done);
-    el.firstElementChild.insertAdjacentHTML('afterbegin', '<span class="codetag"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>كود</span>');
-    return el;
+  const ASK = /```ask[^\S\n]*\n?([\s\S]*?)(?:```|$)/g;
+  window.askRule = 'إذا سلّمت شغل (تجميعة، خطة، موقع، لعبة، كود) فسلّمه كامل أول، ثم أضف في آخر الرد كتلة واحدة بهالشكل بالضبط: ```ask\n[{"q":"السؤال","o":["خيار","خيار","خيار"]}]\n``` فيها سؤالين إلى أربعة تغيّر النتيجة فعلاً (مثل الميزانية والاستخدام). لا تكتب الأسئلة كنص عادي، ولا تضفها للسوالف.';
+  const el = (tag, text = '') => { const e = document.createElement(tag); e.textContent = text; return e; };
+  let count = 0;
+  const plain = render;
+  render = (out, reply, done = true, wantsPdf = false) => {
+    plain(out, reply.replace(ASK, '').trim(), done, wantsPdf);
+    if (!done) return;
+    let list;
+    try { list = JSON.parse([...reply.matchAll(ASK)].at(-1)[1]).filter(x => x.q && Array.isArray(x.o)); } catch { return; }
+    if (!list.length) return;
+    const form = el('form'), n = ++count;
+    form.className = 'ask';
+    list.forEach((item, i) => {
+      const set = el('fieldset');
+      set.append(el('legend', item.q));
+      for (const o of item.o) {
+        const label = el('label'), r = el('input');
+        r.type = 'radio'; r.name = 'ask' + n + '_' + i; r.value = o;
+        label.append(r, String(o)); set.append(label);
+      }
+      form.append(set);
+    });
+    const go = el('button', 'ارسل'); go.className = 'go';
+    form.append(go);
+    form.onsubmit = e => {
+      e.preventDefault();
+      if (busy) return;
+      const picked = list.map((item, i) => { const c = form.querySelector(`input[name="ask${n}_${i}"]:checked`); return c && item.q + ' ' + c.value; }).filter(Boolean);
+      if (!picked.length) return msg('اختر إجابة وحدة على الأقل');
+      $('text').value = 'عدّل على حسب اختياراتي: ' + picked.join(' | ');
+      send();
+    };
+    out.append(form);
   };
   const style = withStyle;
   withStyle = messages => {
-    const out = style(messages), last = out.at(-1);
-    out[out.length - 1] = { ...last, content: '[حط العناوين والأشياء المهمة فقط بين نجمتين **كذا**، بدون مبالغة.]\n' + last.content };
+    const clean = messages.map((m, i) => i < messages.length - 1 && m.role === 'assistant' ? { ...m, content: m.content.replace(ASK, '') } : m);
+    const out = style(clean), last = out.at(-1);
+    out[out.length - 1] = { ...last, content: `[${askRule} وما تقدر تولّد أو تعدّل صور، فإذا انطلب منك قل إن هالميزة غير متوفرة.]\n` + last.content };
     return out;
   };
 })();
