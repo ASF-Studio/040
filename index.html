@@ -1736,8 +1736,19 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
       step('استلمت طلبك');
       const agents = async (stage, content) => {
         const body = { stage, messages: [{ role: 'user', content }] };
-        const t = (await (await post('agent404', body, stop.signal)).text()).trim();
-        if (!/^(خلصت حصة|صار خطأ عند الفريق)/.test(t)) return t;
+        let text = '';
+        try {
+          const reader = (await post('agent404', body, stop.signal)).body.getReader(), decoder = new TextDecoder();
+          const base = out.textContent;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            text += decoder.decode(value, { stream: true });
+            alive();
+            out.textContent = base + ' (' + text.length + ' حرف)';
+          }
+        } catch (e) { if (stop.signal.aborted || id !== chatId) throw e; console.warn('agent404', e.message); }
+        if (text.trim()) return text.trim();
         return (await (await post('ai404', body, stop.signal)).text()).trim();
       };
       step('أبني المشروع');
