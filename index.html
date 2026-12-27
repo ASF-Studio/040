@@ -610,10 +610,11 @@ async function send() {
   wait();
   try {
     const { data: { session } } = await db.auth.getSession();
-    const res = await fetch(`${URL_DB}/functions/v1/call404`, {
+    const team = window.teamFor?.(text) || [];
+    const res = await fetch(`${URL_DB}/functions/v1/${team.length ? 'agent404' : 'call404'}`, {
       method: 'POST', signal: stop.signal,
       headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: withStyle(history), image: needImage && lastImage || null })
+      body: JSON.stringify({ messages: withStyle(history), image: needImage && lastImage || null, team })
     });
     if (!res.ok) throw new Error(res.status + ' ' + await res.text());
     const reader = res.body.getReader(), decoder = new TextDecoder();
@@ -623,10 +624,12 @@ async function send() {
       if (done) break;
       wait();
       reply += decoder.decode(value, { stream: true });
+      if (!reply.trim()) continue;
       const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
       render(out, reply, false);
       if (atEnd) list.scrollTop = list.scrollHeight;
     }
+    reply = reply.trim();
     if (!reply) throw new Error('رد فاضي');
   } catch (e) {
     if (id !== chatId) return;
@@ -1213,14 +1216,6 @@ main.empty #hello{margin-bottom:14px}
       current = null;
       await before();
       extra = '';
-      const fixed = lastPage();
-      if (current?.byUser || id !== chatId || history.at(-1)?.content === old || !fixed || fixed === page) return;
-      msg('أتأكد من التعديل...');
-      const left = await test(fixed);
-      msg('');
-      if (!left.length || busy || id !== chatId || $('text').value.trim() || pending.length) return;
-      $('text').value = 'باقي مشاكل بعد الفحص: ' + left.join(' | ') + '. صلحها وأعطني الملف كامل.';
-      await before();
     } finally { running = false; extra = ''; msg(''); }
   };
 })();
@@ -1774,13 +1769,9 @@ send=async()=>{if(busy||working)return;const q=$('text').value.trim();
  if(q&&!pending.length&&command(q)){$('text').value='';msg('تم ✓');setTimeout(()=>msg(''),1500);return}
  const lv=S().lv,build=BUILD.test(q),chat=chatId;if(!q.startsWith('الكود'))fixes=0;
  working=true;
- try{if(lv==='max'&&build){msg('أطوّر طلبك...');plan=await expand(q).catch(()=>'');msg('');if(chat!==chatId)return}
-  await go();plan='';
-  const last=history.at(-1);
-  if(build&&(lv==='high'||lv==='max')&&chat===chatId&&!current?.byUser&&!$('text').value&&last?.role==='assistant'&&last.content.includes('```')){$('text').value='راجع آخر كود وحسّنه';await go()}
+ try{await go();
  }finally{working=false;plan=''}};
 
-new MutationObserver(()=>{if(busy||working||fixes>=2)return;const b=[...$('list').lastElementChild?.querySelectorAll('button')||[]].find(b=>/فيه خطأ.*صلّحه/.test(b.textContent)&&!b.dataset.auto);if(!b)return;b.dataset.auto=1;fixes++;setTimeout(()=>b.click(),300)}).observe($('list'),{childList:true,subtree:true});
 })();
 </script>
 <style>
@@ -1873,6 +1864,7 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
     button(bar, 'x', '', () => $('new').click()).ariaLabel = 'اطلع من الإيجنت';
     if (!$('list').childElementCount) for (const t of AGENTS[agent.k][1]) button(bar, '', t, () => { $('text').value = t; send(); });
   }
+  window.teamFor = q => agent ? [agent.k] : BUILD.test(q) ? teamOn().map(a => a.k) : [];
   window.useAgent = a => { agent = a && AGENTS[a.k] ? a : null; paint(); };
   new MutationObserver(paint).observe($('list'), { childList: true });
 
@@ -1975,32 +1967,20 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
       const old = history.map(m => m.role === 'assistant' && m.content.match(HTML)?.[1]).filter(Boolean).at(-1);
       const current_ = old ? '\nالكود الحالي (عدل عليه):\n```html\n' + old + '\n```' : '';
       step('استلمت طلبك');
-      step('أحلل الطلب وأكتب المواصفات');
-      const spec = await ask('حلل هذا الطلب واكتب برومبت طويل ومفصل لمطور محترف ينفذه: الهدف، المزايا، التحكم باللمس والكيبورد، الشاشات، الأداء، وقائمة اختبار. بدون كود.\nالطلب: ' + q);
-      let notes = '';
-      for (const a of teamOn()) {
-        step(a.name + ' يراجع المواصفات');
-        notes += '\n' + a.name + ': ' + await ask('أنت خبير ' + agentInfo(a.k)[1] + ' (' + agentInfo(a.k)[2] + '). أعط أهم 5 تحسينات عملية على هذي المواصفات باختصار:\n' + spec);
-      }
-      step('أبني المشروع');
-      reply = await ask('أنت مطور محترف. سلم ملف ```html واحد كامل يشتغل (CSS وجافا سكربت داخله، ومكتبات من cdnjs فقط)، وإذا فيه بيانات تنحفظ أضف ملف ```sql لـ Supabase مع RLS. للصور الفوتوغرافية اكتب src="PHOTO:وصف إنجليزي دقيق" (8 بالكثير). لا تنسخ أسماء أو رسومات ألعاب معروفة.\nالطلب: ' + q + '\nالمواصفات:\n' + spec + '\nملاحظات الفريق:' + notes + current_);
+      step('الفريق يشتغل على طلبك');
+      reply = await (await post('agent404', { team: teamOn().map(a => a.k), messages: [{ role: 'user', content: 'سلم ملف ```html واحد كامل يشتغل (CSS وجافا سكربت داخله، ومكتبات من cdnjs فقط)، وإذا فيه بيانات تنحفظ أضف ملف ```sql لـ Supabase مع RLS. للصور الفوتوغرافية اكتب src="PHOTO:وصف إنجليزي دقيق" (8 بالكثير). فكر بالمزايا والتحكم باللمس والكيبورد والأداء قبل الكتابة، ولا تنسخ أسماء أو رسومات معروفة.\nالطلب: ' + q + current_ }] }, stop.signal)).text();
+      reply = reply.trim(); alive();
       let code = reply.match(HTML)?.[1];
       if (code) {
         const sql = reply.match(/```sql[\s\S]*?```/i)?.[0] || '';
-        step('أجيب الصور وأتأكد إنها مطابقة');
+        step('أجرب قبل ما أعطيك');
         code = await photos(code);
-        let left = [];
-        for (let round = 0; round < 3; round++) {
-          step('أجرب المشروع');
-          const r = await tryPage(code); alive(); left = r.errors;
-          if (round === 2) break;
-          step('أراجع النتيجة');
-          const review = await ask('راجع هذا المشروع مقابل الطلب "' + q + '". أخطاء التشغيل: ' + (left.join(' | ') || 'ما ظهرت') + '.' + (r.shot ? ' المرفق لقطة من الـ canvas بعد تجربة الأزرار.' : '') + ' إذا سليم رد بكلمة OK فقط، وإذا فيه خلل أعط ملف ```html كامل مصلح.\n```html\n' + code + '\n```', r.shot || null);
-          const fixed = review.match(HTML)?.[1];
-          if (!fixed) break;
-          code = await photos(fixed);
+        let r = await tryPage(code); alive();
+        if (r.errors.length) {
+          const fixed = (await ask('أصلح هذي الأخطاء وأعط ملف ```html كامل: ' + r.errors.join(' | ') + '\n```html\n' + code + '\n```')).match(HTML)?.[1];
+          if (fixed) { code = await photos(fixed); r = await tryPage(code); alive(); }
         }
-        reply = (left.length ? 'خلصت، بس التجربة لقت: ' + left.join(' | ') : 'خلصت وجربته، وما ظهرت أخطاء تشغيل.') + '\n```html\n' + code + '\n```' + (sql ? '\n' + sql : '');
+        reply = (r.errors.length ? 'خلصت، بس التجربة لقت: ' + r.errors.join(' | ') : 'خلصت وجربته، وما ظهرت أخطاء تشغيل.') + '\n```html\n' + code + '\n```' + (sql ? '\n' + sql : '');
       }
     } catch (e) {
       if (id !== chatId) return;
