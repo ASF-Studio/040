@@ -2190,37 +2190,6 @@ body.dark main.empty footer textarea{border:0}
 })();
 </script>
 <style>
-#login .win .oauth{gap:10px;font-weight:700;padding:13px}
-#login .win .oauth.google{background:#fff;color:#1f1f1f;border-color:#fff}
-#login .win .oauth.apple{background:#000;color:#fff;border-color:#ffffff40}
-.oauth svg{width:20px;height:20px}
-</style>
-<script>
-/* الدخول بحساب Google أو Apple */
-(() => {
-  const icons = {
-    google: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.2H12v4.3h5.9a5 5 0 01-2.2 3.3v2.8h3.6c2.1-2 3.2-4.800 3.200-8.200z"/><path fill="#34A853" d="M12 23c3 0 5.4-1 7.2-2.6l-3.5-2.8c-1 .7-2.2 1-3.700 1-2.800 0-5.200-1.900-6.100-4.500H2.200v2.900A11 11 0 0012 23z"/><path fill="#FBBC05" d="M5.9 14.1a6.6 6.6 0 010-4.2V7H2.2a11 11 0 000 10z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.6l3.2-3.2A11 11 0 002.2 7l3.7 2.9C6.800 7.300 9.200 5.400 12 5.400z"/></svg>',
-    apple: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.7c0-2.4 2-3.5 2-3.6-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.2-2.800.8-3.500.8s-1.8-.8-3-.8c-1.5 0-3 .9-3.800 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.100 1.7 2.400 2.900 2.300 1.2 0 1.600-.7 3-.7s1.8.7 3 .7 2-1.1 2.8-2.3c.9-1.3 1.2-2.5 1.3-2.600-.1 0-2.500-1-2.500-3.600zM14.100 5.600c.600-.8 1.1-1.900 1-3-.9 0-2.1.6-2.700 1.4-.6.7-1.1 1.800-1 2.9 1 .1 2.100-.5 2.700-1.3z"/></svg>'
-  };
-  const add = (provider, label, options) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'oauth ' + provider;
-    b.innerHTML = icons[provider];
-    b.append(label);
-    b.onclick = async () => {
-      $('authMsg').textContent = 'جاري التحويل...';
-      try { sessionStorage.setItem('404oauth', '1'); } catch {}
-      const { error } = await db.auth.signInWithOAuth({ provider, options: { redirectTo: location.origin + location.pathname, ...options } });
-      if (error) $('authMsg').textContent = 'ما قدرت أفتح تسجيل الدخول، جرب مرة ثانية';
-    };
-    $('switch').before(b);
-  };
-  add('google', 'المتابعة بحساب Google', { queryParams: { prompt: 'select_account' } });
-  add('apple', 'المتابعة بحساب Apple', {});
-})();
-</script>
-<style>
 #login .pw{position:relative;display:block;direction:ltr}
 #login .win .pw input{padding-right:48px}
 #login .win #eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:40px;height:40px;padding:0;border:0;background:transparent}
@@ -2249,6 +2218,218 @@ body.dark main.empty footer textarea{border:0}
   $('submit').before($('switch'));                       // إنشاء الحساب فوق
   form.querySelector('.ver').before(...form.querySelectorAll('.oauth')); // Google و Apple آخر شي
 })();
+</script>
+<script>
+/* تحديث 404: ينحط آخر شي قبل </body> */
+(() => {
+const YEAR = new Date().getFullYear();
+const footer = document.querySelector('footer');
+const tray = footer.previousElementSibling, chip = tray.previousElementSibling; // المرفقات ثم المؤقت
+const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; if (tag === 'button') e.type = 'button'; return e; };
+PATHS.pen = 'M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3';
+PATHS.thumb = 'M7 11v9H4v-9zM7 11l4-7c2 0 3 1 2 4l-1 2h6c2 0 2 2 1 4l-2 5c-.5 1-1 1-2 1H7';
+
+document.head.insertAdjacentHTML('beforeend', `<style>
+.att{position:fixed;z-index:30;display:flex;flex-direction:column;gap:4px;padding:6px;background:#fff;border:1px solid #d5ddd9;border-radius:16px;box-shadow:0 12px 30px #0003}
+.att label{justify-content:flex-start;border:0}
+.paste{display:block;text-align:start;width:240px;max-width:100%;white-space:pre;overflow:hidden;border:1px solid #d5ddd9;border-radius:14px;background:#fff;padding:10px;font:12px/1.6 monospace;direction:ltr;cursor:pointer}
+.paste.open{width:100%;white-space:pre-wrap;max-height:320px;overflow:auto}
+.shots{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.m .shots img{width:110px;height:140px;object-fit:cover;object-position:top;border:1px solid #d5ddd9;border-radius:10px}
+#panel{position:relative}
+.grip{position:absolute;left:0;top:0;bottom:0;width:10px;cursor:col-resize;touch-action:none;background:#0b7a4b22}
+@media(max-width:760px){.grip{display:none}}
+body.dark .att,body.dark .paste{background:#2c2f32;color:#ececec;border-color:#3b3f43}
+body.dark .coding,body.dark .easel{background:transparent;border-color:#3b3f43}
+body.dark .lv{background:#26282b;color:#ececec;border-color:#3b3f43}
+</style>`);
+
+/* المؤقت جنب الأنيميشن */
+setInterval(() => {
+  const m = $('list').lastElementChild;
+  if (!busy || !m?.classList.contains('bot') || chip.parentElement === m) return;
+  chip.style.cssText = 'display:inline-block;font:13px system-ui;color:#3fbf8a;background:transparent;padding:4px 0';
+  m.append(chip);
+}, 300);
+
+/* زر إرفاق واحد */
+const clip = el('button', 'sq'), menu = el('div', 'att');
+clip.innerHTML = ic('clip'); clip.ariaLabel = 'إرفاق'; menu.hidden = true;
+for (const l of [...footer.querySelectorAll('label.item')]) {
+  l.classList.remove('sq'); l.append(l.ariaLabel || 'ملف'); menu.append(l);
+}
+footer.prepend(clip); document.body.append(menu);
+clip.onclick = e => {
+  e.stopPropagation(); menu.hidden = !menu.hidden;
+  const r = clip.getBoundingClientRect();
+  menu.style.bottom = innerHeight - r.top + 8 + 'px';
+  menu.style.left = Math.max(8, Math.min(r.left, innerWidth - 180)) + 'px';
+};
+document.addEventListener('click', e => { if (!e.target.closest('.att input')) menu.hidden = true; });
+
+/* الكود الطويل يصير بطاقة */
+const isLong = t => t.length > 600 || t.split('\n').length > 12;
+const card = full => {
+  const c = el('div', 'paste');
+  const short = full.split('\n').slice(0, 3).map(l => l.slice(0, 34)).join('\n') + '\n' + full.split('\n').length + ' سطر';
+  c.textContent = short;
+  c.onclick = () => { c.textContent = c.classList.toggle('open') ? full : short; };
+  return c;
+};
+const addBase = add;
+add = (who, text, images) => {
+  const t = addBase(who, text, images);
+  if (who === 'me' && isLong(text)) t.replaceChildren(card(text));
+  return t;
+};
+let pasted = '';
+const holder = el('div'); holder.style.cssText = 'align-self:center';
+footer.before(holder);
+const clearPaste = () => { pasted = ''; holder.textContent = ''; };
+$('text').addEventListener('paste', e => {
+  const t = e.clipboardData.getData('text');
+  if (!isLong(t)) return;
+  e.preventDefault(); clearPaste(); pasted = t;
+  const x = el('button', '', 'إزالة'); x.onclick = clearPaste;
+  holder.append(card(t), x);
+});
+
+/* لقطات بدل المعاينة التلقائية */
+const cache = new Map();
+const snap = (code, width) => new Promise(done => {
+  const f = el('iframe'); f.sandbox = 'allow-scripts';
+  f.style.cssText = `position:fixed;left:-9999px;top:0;width:${width}px;height:800px;border:0`;
+  const end = v => { clearTimeout(timer); removeEventListener('message', hear); f.remove(); done(v); };
+  const hear = e => { if (e.source === f.contentWindow && typeof e.data?.snap404 === 'string') end(e.data.snap404); };
+  const timer = setTimeout(() => end(''), 15000);
+  addEventListener('message', hear);
+  const js = `<script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"><\/script><script>addEventListener('load',()=>setTimeout(()=>htmlToImage.toJpeg(document.body,{width:innerWidth,height:innerHeight,quality:.8,skipFonts:true,backgroundColor:'#fff'}).then(d=>parent.postMessage({snap404:d},'*'),()=>parent.postMessage({snap404:''},'*')),1200))<\/script>`;
+  const dt = code.match(/^\s*<!doctype[^>]*>/i)?.[0] || '';
+  f.srcdoc = dt + (window.previewTag || '') + code.slice(dt.length) + js;
+  document.body.append(f);
+});
+async function shots(message, code) {
+  let list = cache.get(code);
+  if (!list) {
+    list = [];
+    for (const w of [390, 1100]) { const s = await snap(code, w); if (s) list.push(s); }
+    cache.set(code, list);
+  }
+  if (!list.length || !message.isConnected) return;
+  const box = el('div', 'shots');
+  for (const s of list) { const i = new Image(); i.src = s; i.alt = 'لقطة من التطبيق'; box.append(i); }
+  message.querySelector('.shots')?.remove(); message.append(box);
+}
+
+/* أزرار الرد + السنة */
+const renderBase = render;
+render = (out, reply, done = true, wantsPdf = false) => {
+  if (reply.includes('```html')) reply = reply.replace(/(©|&copy;|حقوق[^<\n\d]{0,40})(\s*)20[12]\d/g, `$1$2${YEAR}`);
+  const panel = $('panel'); if (panel) panel.id = 'panel-hold'; // يمنع فتح المعاينة تلقائياً
+  try { renderBase(out, reply, done, wantsPdf); } finally { if (panel) panel.id = 'panel'; }
+  if (!done) return;
+  const message = out.parentElement;
+  const code = reply.match(/```html[^\S\n]*\n([\s\S]*?)```/i)?.[1];
+  if (code && (busy || cache.has(code))) shots(message, code);
+  const bar = [...out.children].find(x => x.className === 'bar');
+  if (!bar) return;
+  const find = label => bar.querySelector(`[aria-label="${label}"]`);
+  const pen = find('استماع'), like = find('عجبني'), dislike = find('ما عجبني');
+  setBtn(pen, 'pen'); pen.ariaLabel = pen.title = 'تعديل رسالتي';
+  pen.onclick = () => {
+    if (busy || !cur) return;
+    const k = [...$('list').querySelectorAll('.m.bot')].indexOf(message);
+    if (k < 0 || !cur.turns[k]) return;
+    const q = cur.turns[k][0];
+    cur.turns = cur.turns.slice(0, k);
+    history = cur.turns.flatMap(([a, b]) => [{ role: 'user', content: a }, { role: 'assistant', content: b }]).slice(-30);
+    const mine = [...$('list').querySelectorAll('.m.me')][k];
+    while (mine?.nextSibling) mine.nextSibling.remove();
+    mine?.remove();
+    store('404chats:' + uid, chats);
+    $('text').value = q; $('text').focus();
+  };
+  like.hidden = dislike.hidden = true;
+  const both = el('button'); both.innerHTML = ic('thumb'); both.ariaLabel = both.title = 'تقييم الرد';
+  both.onclick = () => { like.hidden = dislike.hidden = !like.hidden; };
+  like.before(both);
+};
+
+/* المعاينة تتسكر لما تطلع من المحادثة */
+const resetBase = reset;
+reset = () => {
+  resetBase(); clearPaste();
+  $('panel')?.remove(); $('app').classList.remove('previewing');
+  const eye = document.querySelector('header > button:not(#menu)'); if (eye) eye.hidden = true;
+};
+
+/* تكبير المعاينة بالسحب */
+new MutationObserver(() => {
+  const p = $('panel');
+  if (!p || p.querySelector('.grip')) return;
+  const g = el('div', 'grip'); p.append(g);
+  g.onpointerdown = e => g.setPointerCapture(e.pointerId);
+  g.onpointermove = e => {
+    if (g.hasPointerCapture(e.pointerId)) p.style.width = Math.max(280, Math.min(innerWidth - 320, p.getBoundingClientRect().right - e.clientX)) + 'px';
+  };
+}).observe($('app'), { childList: true });
+
+/* الخرافي: ثلاث نسخ متتالية بتعليمات مخفية */
+const BUILD = /(سو|صمم|ابني|برمج|طور|ابي|أبي|ابغى|عدل|غير|ضيف|صلح).{0,30}(موقع|متجر|تطبيق|لعب|صفحة|صفحه|تصميم|منيو|نظام|حجز)/;
+const HTML = /```html[^\S\n]*\n([\s\S]*?)```/i;
+const BASE = `أنت فريق من مصمم منتجات ومهندس واجهات ومختبر جودة. سلّم ملف HTML واحد كامل داخل \`\`\`html.
+المعايير: افهم النشاط وجمهوره؛ هوية بصرية خاصة (ألوان وخط وتخطيط)؛ كل الشاشات والأقسام اللازمة؛ كل زر وقائمة ونموذج يشتغل فعلاً؛ حالات التحميل والفراغ والخطأ والنجاح؛ تحقق من المدخلات؛ للجوال أولاً بدون تمرير أفقي؛ وضوح وتباين وتنقل بالكيبورد؛ localStorage داخل try/catch؛ بيانات تجريبية واضحة بدون تقييمات مزيفة؛ لا مفاتيح سرية؛ السنة من new Date().getFullYear() (الحالية ${YEAR}). لا تختصر ولا تكتب "أكمل الباقي".`;
+const PASSES = ['ابنِ النسخة الأولى كاملة: ركز على البنية والوظائف.', 'راجع النسخة السابقة كمختبر صارم: أصلح كل خلل، وأكمل أي وظيفة ناقصة أو شكلية.', 'ارفع النسخة السابقة لمستوى الإطلاق: التصميم والتفاصيل وتجربة المستخدم والأداء، بدون ما تشيل أي وظيفة.'];
+async function triple(q) {
+  const id = chatId, stop = current = new AbortController();
+  busy = true; setBtn($('send'), 'stop'); msg('');
+  const old = history.map(m => m.role === 'assistant' && m.content.match(HTML)?.[1]).filter(Boolean).at(-1);
+  add('me', q); $('text').value = '';
+  const out = add('bot', '');
+  let code = '', note = '';
+  try {
+    for (const [i, pass] of PASSES.entries()) {
+      out.textContent = `أشتغل على النسخة ${i + 1} من 3...`;
+      const prev = code || old;
+      const { data: { session } } = await db.auth.getSession();
+      const res = await fetch(URL_DB + '/functions/v1/call404', {
+        method: 'POST', signal: AbortSignal.any([stop.signal, AbortSignal.timeout(300000)]),
+        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: [{ role: 'user', content: `${BASE}\n${pass}\nالطلب: ${q}${prev ? '\nالكود السابق:\n```html\n' + prev + '\n```' : ''}` }], image: null })
+      });
+      if (!res.ok) throw new Error(res.status);
+      const next = (await res.text()).match(HTML)?.[1];
+      if (id !== chatId) return;
+      if (next && /<\/html>/i.test(next)) code = next;
+    }
+  } catch (e) {
+    note = stop.signal.aborted ? 'وقفت الشغل.' : /429/.test(e.message) ? 'خلصت الحصة قبل ما تكمل المراحل.' : 'وقف الشغل قبل ما يكمل.';
+  }
+  if (id !== chatId) return;
+  const reply = code ? (note || 'خلصت على ثلاث مراحل.') + '\n```html\n' + code + '\n```' : note || 'ما طلع كود كامل، جرب مرة ثانية.';
+  render(out, reply);
+  history.push({ role: 'user', content: q }, { role: 'assistant', content: reply });
+  if (!cur) { cur = { id: Date.now(), title: q.slice(0, 40), turns: [] }; chats.unshift(cur); }
+  cur.turns.push([q, reply]);
+  store('404chats:' + uid, chats); paintChats(); idle();
+}
+
+const sendBase = send;
+send = async () => {
+  if (busy) return;
+  if (pasted) { $('text').value = ($('text').value.trim() + '\n' + pasted).trim(); clearPaste(); }
+  const q = $('text').value.trim();
+  if (window.getLv?.() === 'max' && !pending.length && !tray.childElementCount && BUILD.test(q)) return triple(q);
+  return sendBase();
+};
+const styleBase = withStyle;
+withStyle = messages => {
+  const out = styleBase(messages), last = out.at(-1);
+  out[out.length - 1] = { ...last, content: `[السنة الحالية ${YEAR}. في أي حقوق نشر استخدم new Date().getFullYear() ولا تكتب سنة قديمة.]\n${last.content}` };
+  return out;
+};
+})();
+
 </script>
 </body>
 </html>
