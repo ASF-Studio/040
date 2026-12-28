@@ -2660,15 +2660,12 @@ body.dark #settings .win{background:transparent;color:#ececec}
 body.dark #settings .win button:not(.go){background:#2c2f32;border-color:#3b3f43;color:#ececec}
 body.dark #settings .win button:not(.go):hover{background:#34383b}
 body.dark #settings .win .row .sel{background:#2e4a3e!important;border-color:#3fbf8a;color:#fff}
-/* خلفية البداية الخضراء والسحابتين ورا الإعدادات */
-#settings.modal,body.dark #settings.modal{background:radial-gradient(120% 90% at 80% 0%,#146c48 0%,#0b2e21 45%,#04110c 100%);color:#eafff4}
-#settings::before,#settings::after{content:"";position:fixed;width:110vmax;height:80vmax;border-radius:50%;pointer-events:none;will-change:transform;background:radial-gradient(closest-side,#2ee59d80,#2ee59d33 50%,transparent);top:-30vmax;left:-35vmax;animation:cloud-a 7s ease-in-out infinite alternate}
-#settings::after{background:radial-gradient(closest-side,#1fb6ff66,#1fb6ff26 50%,transparent);top:auto;left:auto;bottom:-30vmax;right:-35vmax;animation:cloud-b 9s ease-in-out infinite alternate}
-#settings .win,body.dark #settings .win{position:relative;z-index:1;color:#eafff4}
-#settings .win button:not(.go),#settings .win input,body.dark #settings .win button:not(.go),body.dark #settings .win input{background:#ffffff14;border-color:#ffffff30;color:#eafff4}
-#settings .win button:not(.go):hover,body.dark #settings .win button:not(.go):hover{background:#ffffff26}
-#settings .win .row .sel,body.dark #settings .win .row .sel{background:#2ee59d33!important;border-color:#2ee59d;color:#fff;font-weight:700}
-#settings .win .go{background:linear-gradient(135deg,#2ee59d,#12a86b);border:0;color:#04110c}
+/* الخلفية تتبع اللون: أبيض أو أسود، والسحابتين وراها */
+#settings.modal{background:#fff;color:#14213d}
+body.dark #settings.modal{background:#000;color:#ececec}
+#settings::before,#settings::after{content:"";position:fixed;width:110vmax;height:80vmax;border-radius:50%;pointer-events:none;will-change:transform;background:radial-gradient(closest-side,#2ee59d55,#2ee59d22 50%,transparent);top:-30vmax;left:-35vmax;animation:cloud-a 7s ease-in-out infinite alternate}
+#settings::after{background:radial-gradient(closest-side,#1fb6ff44,#1fb6ff1a 50%,transparent);top:auto;left:auto;bottom:-30vmax;right:-35vmax;animation:cloud-b 9s ease-in-out infinite alternate}
+#settings .win{position:relative;z-index:1}
 @media(prefers-reduced-motion:reduce){#settings::before{animation-duration:18s!important}#settings::after{animation-duration:22s!important}}
 </style>
 </body>
