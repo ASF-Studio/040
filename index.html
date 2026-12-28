@@ -604,15 +604,28 @@ async function send() {
     const { data: { session } } = await db.auth.getSession();
     const team = window.teamFor?.(text) || [];
     const light = !team.length && !needImage && text.length < 200 && !/سو|ابني|برمج|صمم|كود|لعب|موقع|تجميع|صلح|عدل|عدّل/.test(text);
-    let res = await fetch(`${URL_DB}/functions/v1/${light ? 'ai404' : team.length ? 'agent404' : 'call404'}`, {
+    let sources = null, res = null;
+    if (!needImage && !team.length && /ابحث|دور لي|أخبار|اخبار|آخر |سعر|المصادر/.test(text)) {
+      const found = await fetch(`${URL_DB}/functions/v1/search404`, {
+        method: 'POST', signal: stop.signal,
+        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: text })
+      }).then(r => r.ok ? r.json() : null).catch(() => null);
+      if (stop.signal.aborted) throw new DOMException('', 'AbortError');
+      if (found) { sources = found.sources; res = new Response(found.answer); }
+      else msg('البحث ما اشتغل، هذا رد بدون مصادر');
+    }
+    const sent = withStyle(history).map(m => ({ ...m }));
+    if (/وصف[ةه]|طبخ|جدول|مقارن/.test(text)) sent.at(-1).content += '\n(اعرض المكونات أو البيانات في جدول markdown)';
+    res ||= await fetch(`${URL_DB}/functions/v1/${light ? 'ai404' : team.length ? 'agent404' : 'call404'}`, {
       method: 'POST', signal: stop.signal,
       headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: withStyle(history), image: needImage && lastImage || null, team, light })
+      body: JSON.stringify({ messages: sent, image: needImage && lastImage || null, team, light })
     }).catch(e => { if (stop.signal.aborted) throw e; return { ok: false, status: 0, text: async () => 'ما وصل للخدمة' }; });
     if (!res.ok && !needImage) res = await fetch(`${URL_DB}/functions/v1/${light ? 'call404' : 'ai404'}`, {
       method: 'POST', signal: stop.signal,
       headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: withStyle(history), light })
+      body: JSON.stringify({ messages: sent, light })
     });
     if (!res.ok) throw new Error(res.status + ' ' + await res.text());
     const reader = res.body.getReader(), decoder = new TextDecoder();
@@ -638,6 +651,7 @@ async function send() {
   if (reply) {
     history.push({ role: 'assistant', content: reply });
     render(out, reply, true, /pdf|بي ?دي ?[اإ]ف/i.test(text));
+    if (sources) addSources(out, sources);
     if (!cur) { cur = { id: Date.now(), title: text.slice(0, 40), turns: [] }; chats.unshift(cur); }
     cur.turns.push([text, reply]);
     if (cur.turns.length === 1) nameChat(cur, text, reply);
@@ -2069,7 +2083,7 @@ addEventListener('message', async e => {
     start ||= Date.now();
     const t = Math.floor((Date.now() - start) / 1000);
     chip.textContent = '⏱ ' + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
-    chip.hidden = false;
+    chip.hidden = !$('list').lastElementChild?.querySelector('pre');
   }, 500);
   const style = withStyle;
   withStyle = messages => {
@@ -2292,7 +2306,7 @@ body.dark .lv{background:#26282b;color:#ececec;border-color:#3b3f43}
 setInterval(() => {
   const m = $('list').lastElementChild;
   if (!busy || !m?.classList.contains('bot') || chip.parentElement === m) return;
-  chip.style.cssText = 'display:inline-block;font:13px system-ui;color:#3fbf8a;background:transparent;padding:4px 0';
+  chip.style.cssText = 'font:13px system-ui;color:#3fbf8a;background:transparent;padding:4px 0';
   m.append(chip);
 }, 300);
 
@@ -2668,5 +2682,103 @@ body.dark #settings.modal{background:#000;color:#ececec}
 #settings .win{position:relative;z-index:1}
 @media(prefers-reduced-motion:reduce){#settings::before{animation-duration:18s!important}#settings::after{animation-duration:22s!important}}
 </style>
+<style>
+.tbl{overflow-x:auto;margin:8px 0}.tbl table{border-collapse:collapse;width:100%}
+.tbl td,.tbl th{border:1px solid #8886;padding:8px 10px;text-align:right;min-width:70px}.tbl th{background:#0b7a4b22}
+.src{margin-top:8px;font-size:13px}.src summary{cursor:pointer;display:inline-block;padding:5px 14px;border:1px solid #8886;border-radius:20px}
+.src a{display:block;margin-top:8px;color:#0b9a5f;font-weight:700;overflow-wrap:anywhere}
+#settings:not([hidden]) .win{animation:set-in .35s ease-out}@keyframes set-in{from{opacity:0;transform:translateY(18px) scale(.97)}}
+#call{position:fixed;inset:0;z-index:60;background:#04110cf2;color:#eafff4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:36px;padding:20px;text-align:center}
+#call[hidden]{display:none}
+#orb{width:170px;height:170px;border-radius:50%;background:conic-gradient(#2ee59d,#b6ff6e,#12a86b,#1fd6c1,#2ee59d);box-shadow:0 0 60px #2ee59d88;animation:hue 6s linear infinite,breathe 2.4s ease-in-out infinite}
+#call[data-s=hear] #orb{animation:hue 2s linear infinite,breathe .45s ease-in-out infinite}
+#call[data-s=talk] #orb{animation:hue 3s linear infinite,breathe .7s ease-in-out infinite}
+@keyframes hue{50%{filter:hue-rotate(45deg)}}@keyframes breathe{50%{scale:1.18;border-radius:44% 56% 52% 48%}}
+#call button{border:0;border-radius:30px;padding:14px 34px;background:#e5484d;color:#fff;font-size:16px}
+</style>
+<div id="call" hidden dir="rtl"><div id="orb"></div><p id="said" role="status"></p><button id="hang">إنهاء المكالمة</button></div>
+<script>
+/* الجداول */
+{
+  const base = prose;
+  prose = text => {
+    const box = document.createElement('div');
+    text.split(/((?:^[ \t]*\|.*\|[ \t]*(?:\n|$)){2,})/m).forEach((part, i) => {
+      if (!part.trim()) return;
+      if (i % 2 === 0) return box.append(base(part));
+      const wrap = document.createElement('div'), table = document.createElement('table');
+      wrap.className = 'tbl';
+      part.trim().split('\n').filter(l => !/^[\s|:-]+$/.test(l)).forEach((line, n) => {
+        const tr = table.insertRow();
+        line.trim().slice(1, -1).split('|').forEach(c => { const td = document.createElement(n ? 'td' : 'th'); td.append(base(c.trim())); tr.append(td); });
+      });
+      wrap.append(table); box.append(wrap);
+    });
+    return box;
+  };
+}
+/* المصادر */
+function addSources(out, list) {
+  const d = document.createElement('details'), s = document.createElement('summary');
+  d.className = 'src'; s.textContent = 'المصادر (' + list.length + ')'; d.append(s);
+  for (const x of list) {
+    if (!/^https?:/i.test(x.url)) continue;
+    const a = document.createElement('a'), p = document.createElement('div');
+    a.href = x.url; a.textContent = x.title || x.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    p.textContent = x.snippet; d.append(a, p);
+  }
+  out.append(d);
+}
+/* المكالمة الصوتية */
+{
+  const box = $('call'), said = $('said');
+  let ear = null, on = false, log = [];
+  const state = (s, t) => { box.dataset.s = s; said.textContent = t; };
+  const end = () => { on = false; ear?.abort(); speechSynthesis.cancel(); box.hidden = true; };
+  const listen = () => {
+    if (!on) return;
+    let heard = '';
+    ear = new SR(); ear.lang = 'ar-SA';
+    state('idle', 'أسمعك…');
+    ear.onspeechstart = () => box.dataset.s = 'hear';
+    ear.onresult = e => heard = e.results[0][0].transcript;
+    ear.onerror = e => { if (/not-allowed|audio-capture|service/.test(e.error)) { on = false; state('idle', 'اسمح بالمايك ثم أعد المكالمة'); } };
+    ear.onend = () => heard ? answer(heard) : setTimeout(listen, 300);
+    ear.start();
+  };
+  const answer = async q => {
+    if (!on) return;
+    state('idle', q);
+    log = [...log, { role: 'user', content: q }].slice(-10);
+    let text;
+    try {
+      const { data: { session } } = await db.auth.getSession();
+      const res = await fetch(`${URL_DB}/functions/v1/ai404`, {
+        method: 'POST', signal: AbortSignal.timeout(20000),
+        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: log })
+      });
+      if (!res.ok) throw new Error(res.status);
+      text = (await res.text()).replace(/\[\[[A-Z]+\]\]|[*#`|]/g, '').trim();
+      log.push({ role: 'assistant', content: text });
+    } catch { text = 'ما قدرت أرد، جرب مرة ثانية'; }
+    if (!on) return;
+    const u = new SpeechSynthesisUtterance(text || 'ما فهمت');
+    u.lang = 'ar-SA'; u.onend = u.onerror = listen;
+    state('talk', text);
+    speechSynthesis.speak(u);
+  };
+  const btn = $('mic');
+  btn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M6.6 10.8a15 15 0 006.6 6.6l2.2-2.2c.3-.3.7-.4 1.1-.2 1.2.4 2.4.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.700 21 3 13.300 3 4c0-.6.4-1 1-1h3.500c.6 0 1 .4 1 1 0 1.200.2 2.400.6 3.600.1.400 0 .800-.2 1z"/></svg>';
+  btn.ariaLabel = btn.title = 'مكالمة صوتية';
+  btn.onclick = () => {
+    if (!SR || !window.speechSynthesis) return msg('متصفحك ما يدعم المكالمة الصوتية');
+    hush(); on = true; log = []; box.hidden = false;
+    speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+    listen();
+  };
+  $('hang').onclick = end;
+}
+</script>
 </body>
 </html>
