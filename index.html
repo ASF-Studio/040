@@ -594,7 +594,7 @@ async function send() {
   const out = add('bot', ''), list = $('list');
   out.innerHTML = `<div class="think" dir="rtl" role="status" aria-label="يفكر">${FACE}<i></i><i></i><i></i></div>`;
   out.scrollIntoView({ block: 'nearest' });
-  let reply = '', timer;
+  let reply = '', timer, sources = null; // sources لازم تكون هنا لأنها تُقرأ بعد try
   const stop = current = new AbortController();
   setBtn($('send'), 'stop');
   $('send').ariaLabel = 'إيقاف';
@@ -604,7 +604,7 @@ async function send() {
     const { data: { session } } = await db.auth.getSession();
     const team = window.teamFor?.(text) || [];
     const light = !team.length && !needImage && text.length < 200 && !/سو|ابني|برمج|صمم|كود|لعب|موقع|تجميع|صلح|عدل|عدّل/.test(text);
-    let sources = null, res = null;
+    let res = null;
     if (!needImage && !team.length && /ابحث|دور لي|أخبار|اخبار|آخر |سعر|المصادر/.test(text)) {
       const found = await fetch(`${URL_DB}/functions/v1/search404`, {
         method: 'POST', signal: stop.signal,
@@ -648,20 +648,27 @@ async function send() {
   }
   clearTimeout(timer);
   if (id !== chatId) return;
-  if (reply) {
-    history.push({ role: 'assistant', content: reply });
-    render(out, reply, true, /pdf|بي ?دي ?[اإ]ف/i.test(text));
-    if (sources) addSources(out, sources);
-    if (!cur) { cur = { id: Date.now(), title: text.slice(0, 40), turns: [] }; chats.unshift(cur); }
-    cur.turns.push([text, reply]);
-    if (cur.turns.length === 1) nameChat(cur, text, reply);
-    store('404chats:' + uid, chats);
-    paintChats();
-  } else {
-    history.pop();
-    out.textContent = stop.byUser ? 'وقفت الرد' : 'ما قدرت أرد';
+  try {
+    if (reply) {
+      history.push({ role: 'assistant', content: reply });
+      // نحفظ أول، عشان أي خطأ في العرض ما يضيع المحادثة
+      if (!cur) { cur = { id: Date.now(), title: text.slice(0, 40), turns: [] }; chats.unshift(cur); }
+      cur.turns.push([text, reply]);
+      store('404chats:' + uid, chats);
+      paintChats();
+      if (cur.turns.length === 1) nameChat(cur, text, reply);
+      render(out, reply, true, /pdf|بي ?دي ?[اإ]ف/i.test(text));
+      if (sources) addSources(out, sources);
+    } else {
+      history.pop();
+      out.textContent = stop.byUser ? 'وقفت الرد' : 'ما قدرت أرد';
+    }
+  } catch (e) {
+    console.error(e);
+    msg('صار خطأ في عرض الرد');
+  } finally {
+    idle(); // الزر يرجع دايماً
   }
-  idle();
 }
 window.baseSend = send;
 $('send').onclick = () => { if (!busy) return send(); if (current) { current.byUser = true; current.abort(); } };
