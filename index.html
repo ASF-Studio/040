@@ -2495,5 +2495,42 @@ document.addEventListener('click', e => {
 .key,body.dark .key{display:inline;background:none;padding:0;border-radius:0;font-size:1em;font-weight:700;color:#0b7a4b}
 body.dark .key{color:#8fe3bd}
 </style>
+<style>
+.ask{position:relative;max-width:100%;gap:10px;margin:8px 0;padding:0}
+.ask fieldset{display:flex;flex-wrap:wrap;gap:8px;border:0!important;background:none!important;padding:0!important;margin:0}
+.ask legend{padding:0 0 8px 36px;font-size:15px}
+.ask label{position:relative;padding:5px 14px!important;border:1px solid #80808055;border-radius:99px;font-size:14px;line-height:1.6}
+.ask label input{position:absolute;opacity:0;width:1px;height:1px}
+.ask label:has(:checked){background:#0b7a4b;border-color:#0b7a4b;color:#fff}
+.ask label:has(:focus-visible){outline:2px solid #2ee59d}
+.ask .go{align-self:flex-start;min-width:0;padding:5px 20px;border-radius:99px;font-size:14px}
+.ask:not(:has(:checked)) .go{display:none}
+.ask .shut{position:absolute;top:0;left:0;width:28px;height:28px;padding:0;border:0!important;background:none!important;opacity:.6}
+</style>
+<script>
+/* أسئلة مدمجة: أكثر من اختيار وزر إغلاق */
+(() => {
+  const renderPrev = render;
+  render = (out, reply, done = true, wantsPdf = false) => {
+    renderPrev(out, reply, done, wantsPdf);
+    const form = out.querySelector('.ask');
+    if (!done || !form) return;
+    form.querySelectorAll('input').forEach(x => x.type = 'checkbox');
+    const x = button(form, 'x', '', () => form.remove());
+    x.className = 'shut'; x.ariaLabel = x.title = 'إغلاق';
+    form.onsubmit = e => {
+      e.preventDefault();
+      if (busy) return;
+      const picked = [...form.querySelectorAll('fieldset')].map(set => {
+        const values = [...set.querySelectorAll('input:checked')].map(i => i.value);
+        return values.length && set.querySelector('legend').textContent + ' ' + values.join('، ');
+      }).filter(Boolean);
+      if (!picked.length) return;
+      $('text').value = 'عدّل على حسب اختياراتي: ' + picked.join(' | ');
+      send();
+    };
+  };
+})();
+</script>
 </body>
 </html>
