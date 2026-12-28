@@ -2267,31 +2267,51 @@ clip.onclick = e => {
 };
 document.addEventListener('click', e => { if (!e.target.closest('.att input')) menu.hidden = true; });
 
-/* الكود الطويل يصير بطاقة */
+/* الكود الطويل يصير بطاقة، وتقدر تلصق أكثر من واحد */
 const isLong = t => t.length > 600 || t.split('\n').length > 12;
 const card = full => {
-  const c = el('div', 'paste');
-  const short = full.split('\n').slice(0, 3).map(l => l.slice(0, 34)).join('\n') + '\n' + full.split('\n').length + ' سطر';
-  c.textContent = short;
-  c.onclick = () => { c.textContent = c.classList.toggle('open') ? full : short; };
+  const c = el('div', 'paste'), lines = full.split('\n');
+  const head = el('div', 'first', lines.find(l => l.trim())?.trim().slice(0, 60) || '');
+  const info = el('small', '', 'ملصق · ' + lines.length + ' سطر'), body = el('pre', '', full);
+  body.hidden = true; c.append(head, info, body);
   return c;
 };
 const addBase = add;
 add = (who, text, images) => {
   const t = addBase(who, text, images);
-  if (who === 'me' && isLong(text)) t.replaceChildren(card(text));
+  if (who !== 'me') return t;
+  const parts = text.split(/```\n([\s\S]*?)\n```/);
+  if (parts.length === 1 && !isLong(text)) return t;
+  if (parts.length === 1) parts.splice(0, 1, '', text, '');
+  const row = el('div', 'pastes');
+  parts.forEach((p, i) => {
+    if (i % 2 === 0) return;
+    const c = card(p);
+    c.onclick = () => { const body = c.querySelector('pre'); body.hidden = !body.hidden; c.classList.toggle('open', !body.hidden); };
+    row.append(c);
+  });
+  const typed = parts.filter((p, i) => i % 2 === 0).join('').trim();
+  t.replaceChildren(row, typed);
   return t;
 };
-let pasted = '';
-const holder = el('div'); holder.style.cssText = 'align-self:center';
-footer.before(holder);
-const clearPaste = () => { pasted = ''; holder.textContent = ''; };
+let pasted = [];
+const holder = el('div', 'pastes held');
+footer.prepend(holder);
+const paintPastes = () => {
+  holder.textContent = ''; holder.hidden = !pasted.length;
+  pasted.forEach((full, i) => {
+    const item = el('div', 'item-paste'), x = el('button', 'drop');
+    x.innerHTML = ic('x'); x.ariaLabel = 'إزالة';
+    x.onclick = () => { pasted.splice(i, 1); paintPastes(); };
+    item.append(card(full), x); holder.append(item);
+  });
+};
+const clearPaste = () => { pasted = []; paintPastes(); };
+paintPastes();
 $('text').addEventListener('paste', e => {
-  const t = e.clipboardData.getData('text');
+  const t = e.clipboardData.getData('text').replace(/\r\n/g, '\n');
   if (!isLong(t)) return;
-  e.preventDefault(); clearPaste(); pasted = t;
-  const x = el('button', '', 'إزالة'); x.onclick = clearPaste;
-  holder.append(card(t), x);
+  e.preventDefault(); pasted.push(t); paintPastes();
 });
 
 /* لقطات بدل المعاينة التلقائية */
@@ -2417,7 +2437,7 @@ async function triple(q) {
 const sendBase = send;
 send = async () => {
   if (busy) return;
-  if (pasted) { $('text').value = ($('text').value.trim() + '\n' + pasted).trim(); clearPaste(); }
+  if (pasted.length) { $('text').value = [$('text').value.trim(), ...pasted.map(p => '```\n' + p + '\n```')].filter(Boolean).join('\n\n'); clearPaste(); }
   const q = $('text').value.trim();
   if (window.getLv?.() === 'max' && !pending.length && !tray.childElementCount && BUILD.test(q)) return triple(q);
   return sendBase();
@@ -2532,5 +2552,19 @@ body.dark .key{color:#8fe3bd}
   };
 })();
 </script>
+<style>
+.pastes{display:flex;flex-wrap:wrap;gap:8px}
+.pastes.held{order:-2;flex-basis:100%;padding:4px 2px}
+footer:has(.held:not([hidden])){flex-wrap:wrap}
+.item-paste{position:relative}
+.paste{width:200px;max-width:100%;padding:10px 12px;border-radius:14px;white-space:normal;text-align:start;direction:rtl;font:13px/1.7 system-ui}
+.paste .first{direction:ltr;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.paste small{display:block;opacity:.6}
+.paste.open{width:100%;max-height:none;overflow:visible}
+.paste pre{margin:8px 0 0;max-height:300px;overflow:auto;direction:ltr;text-align:left;white-space:pre-wrap;font:12px/1.6 monospace}
+.pastes .drop{position:absolute;top:-6px;left:-6px;width:24px;height:24px;padding:0;border-radius:50%}
+.pastes .drop svg.i{width:13px;height:13px}
+.held .paste{cursor:default}
+</style>
 </body>
 </html>
