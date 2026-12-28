@@ -1140,6 +1140,8 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
   const make = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text || ''; if (cls) e.className = cls; return e; };
   const logo = () => { const s = make('span'); s.innerHTML = FACE; return s.firstChild; };
   let sawLogin = false, stage = null;
+  // الرجوع من Google أو Apple يعيد تحميل الصفحة، فنتذكر إنه كان يسجل دخول
+  try { sawLogin = !!sessionStorage.getItem('404oauth'); } catch {}
 
   async function intro() {
     const view = stage = make('div', '', 'ux');
@@ -1187,6 +1189,7 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
     if (!s) { sawLogin = true; stage?.remove(); stage = null; return; }
     if (!sawLogin) return;
     sawLogin = false;
+    try { sessionStorage.removeItem('404oauth'); } catch {}
     setTimeout(() => { $('ask').hidden = true; intro(); });
   });
 
@@ -2014,8 +2017,8 @@ addEventListener('message', async e => {
 })();
 </script>
 <style>
-.mock{width:min(360px,100%);height:min(460px,56vh);flex-shrink:0;display:flex;flex-direction:column;border-radius:28px;overflow:hidden;border:2px solid #ffffff30;background:#fff;color:#14213d;box-shadow:0 30px 70px #0009;animation:ux-rise .9s both;transition:background .6s,color .6s,transform .6s}
-.mock.black{background:#0e1311;color:#eafff4;transform:scale(1.02)}
+.mock{width:min(620px,100%);height:min(680px,68vh);font-size:18px;flex-shrink:0;display:flex;flex-direction:column;border-radius:28px;overflow:hidden;border:2px solid #ffffff30;background:#fff;color:#14213d;box-shadow:0 30px 70px #0009;animation:ux-rise .9s both;transition:background .6s,color .6s,transform .6s}
+.mock.black{background:#212325;color:#ececec;transform:scale(1.02)}
 .mock .top{display:flex;align-items:center;gap:10px;padding:12px;border-bottom:1px solid #80808033;font-size:22px;font-weight:700;color:#12a86b}
 .mock .top .face{width:36px;height:36px;border-radius:22%;box-shadow:none;animation:none}
 .mock .msgs{flex:1;display:flex;flex-direction:column;gap:12px;padding:14px;text-align:start}
@@ -2026,19 +2029,12 @@ addEventListener('message', async e => {
 .mock .bottom i{width:36px;height:36px;flex-shrink:0;display:grid;place-items:center;border:1px solid #80808055;border-radius:12px;font-style:normal}
 .mock .bottom .box{flex:1;width:auto;justify-content:start;padding:0 10px;font-size:14px;opacity:.7}
 .mock .bottom .go{background:#0b7a4b;color:#fff}
-.ux .picks{display:flex;gap:10px;width:min(360px,100%)}
+.ux .picks{display:flex;gap:10px;width:min(620px,100%)}
+.ux .picks button{padding:16px;font-size:18px}
 .ux .picks button{flex:1;border:2px solid #ffffff40;background:#fff;color:#14213d;font-weight:700}
-.ux .picks .black{background:#0e1311;color:#fff}
+.ux .picks .black{background:#212325;color:#fff}
 .ux .picks .sel{border-color:#2ee59d;box-shadow:0 0 24px #2ee59d99}
-.ux .done{background:#2ee59d;color:#04110c;border:0;font-weight:700;width:min(360px,100%)}
-#theme{width:44px;height:44px;padding:0}
-body.dark,body.dark main,body.dark .win,body.dark #panel{background:#0e1311;color:#eafff4}
-body.dark header{border-color:#24302b}
-body.dark :is(main,.win) :is(button:not(.go),input,textarea,.item,fieldset){background:#18211d;color:#eafff4;border-color:#2c3a34}
-body.dark .me,body.dark .file,body.dark .row .sel{background:#173b2c!important;color:#eafff4}
-body.dark .key{background:#33403a}
-body.dark main.empty footer{border-color:#2c3a34}
-body.dark main.empty footer textarea{border:0}
+.ux .done{background:#2ee59d;color:#04110c;border:0;font-weight:700;width:min(620px,100%);padding:14px;font-size:18px}
 @media(prefers-reduced-motion:reduce){#scene,#scene *,#scene::before,#scene::after{animation-duration:.01ms!important;animation-delay:0s!important}}
 </style>
 <script>
@@ -2052,7 +2048,9 @@ body.dark main.empty footer textarea{border:0}
   swap.type = 'button'; swap.id = 'theme'; swap.textContent = '◐';
   swap.title = swap.ariaLabel = 'أبيض أو أسود';
   swap.onclick = () => pickTheme(!document.body.classList.contains('dark'));
-  document.querySelector('header').append(swap);
+  // داخل الإعدادات > معلومات الحساب
+  swap.textContent = 'تغيير اللون (فاتح / داكن)';
+  $('out').before(swap);
 
   window.themeStep = view => new Promise(done => {
     let dark = document.body.classList.contains('dark');
@@ -2087,6 +2085,169 @@ body.dark main.empty footer textarea{border:0}
       done();
     };
   });
+})();
+</script>
+<script>
+/* إرفاق ملفات من الجهاز */
+(() => {
+  PATHS.clip = 'M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.3 3.3 0 014.7 4.7L9.2 17.2a1.7 1.7 0 01-2.4-2.4L14.5 7';
+  let files = [], owner = -1;
+  const label = document.createElement('label'), input = document.createElement('input');
+  label.className = 'item sq'; label.innerHTML = ic('clip'); label.ariaLabel = label.title = 'إرفاق ملف';
+  input.type = 'file'; input.multiple = true; input.hidden = true;
+  label.append(input);
+  document.querySelector('footer').prepend(label);
+  const tray = document.createElement('div');
+  tray.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:4px 10px';
+  document.querySelector('footer').before(tray);
+  const paint = () => {
+    tray.textContent = '';
+    files.forEach((f, i) => button(tray, 'x', f.name, () => { files.splice(i, 1); paint(); }));
+  };
+  const pdfText = async file => {
+    if (!window.pdfjsLib) await new Promise((ok, no) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+      sc.onload = ok; sc.onerror = no; document.head.append(sc);
+    });
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+    let text = '';
+    for (let n = 1; n <= Math.min(doc.numPages, 30); n++)
+      text += (await (await doc.getPage(n)).getTextContent()).items.map(x => x.str).join(' ') + '\n';
+    return text;
+  };
+  input.onchange = async () => {
+    const list = [...input.files];
+    input.value = '';
+    if (owner !== chatId) { files = []; owner = chatId; }
+    for (const f of list) {
+      if (f.type.startsWith('image/')) { usePhotos([f]); continue; }
+      try {
+        const text = /\.pdf$/i.test(f.name) ? await pdfText(f) : await f.text();
+        if (text.includes('\u0000') || !text.trim()) { msg('ما أقدر أقرأ ' + f.name); continue; }
+        if (files.reduce((n, x) => n + x.text.length, text.length) > 120000) { msg('الملف كبير مرة: ' + f.name); continue; }
+        files.push({ name: f.name, text });
+      } catch { msg('ما قدرت أفتح ' + f.name); }
+    }
+    paint();
+  };
+  const before = send;
+  send = async () => {
+    if (owner !== chatId) { files = []; paint(); }
+    if (busy || !files.length) return before();
+    $('text').value = ($('text').value.trim() || 'شوف الملف المرفق') + files.map(f => '\n\nملف ' + f.name + ':\n```\n' + f.text + '\n```').join('');
+    files = []; paint();
+    return before();
+  };
+})();
+/* صفحة الكود المفتوحة تنتقل للكود الجديد */
+(() => {
+  const plain = render;
+  render = (out, reply, done = true, wantsPdf = false) => {
+    plain(out, reply, done, wantsPdf);
+    if (!done || !busy || !$('panel')) return;
+    const blocks = [...reply.matchAll(/```([\w+-]*)[^\S\n]*\n([\s\S]*?)```/g)].filter(b => b[1] !== 'ask');
+    const best = blocks.filter(b => /^(html|svg)$/i.test(b[1])).at(-1) || blocks.at(-1);
+    if (best) openPanel(best[2], best[1]);
+  };
+})();
+</script>
+<style>
+/* إخفاء أعمدة التمرير */
+#list,#chats{scrollbar-width:none}
+#list::-webkit-scrollbar,#chats::-webkit-scrollbar{display:none}
+/* الوضع الداكن: رمادي هادي */
+body.dark{color-scheme:dark;background:#212325;color:#ececec}
+body.dark main{background:#212325;color:#ececec}
+body.dark aside{background:#191a1c;color:#ececec}
+body.dark aside #new,body.dark #avatar{background:#3fbf8a;color:#0c1f17}
+body.dark aside small,body.dark .ver{color:#9a9fa3}
+body.dark .chat.sel{box-shadow:inset -3px 0 #3fbf8a}
+body.dark header{border-color:#323538}
+body.dark header b{color:#5fd3a3}
+body.dark .win,body.dark #panel{background:#26282b;color:#ececec}
+body.dark :is(main,.win,#panel) :is(button:not(.go),input,textarea,.item,fieldset){background:#2c2f32;color:#ececec;border-color:#3b3f43}
+body.dark main .bar button{background:transparent;border-color:transparent;color:#aeb4b8}
+body.dark main .bar button:hover,body.dark main .bar .on{background:#34383b;color:#fff}
+body.dark .me{background:#34383b;color:#f2f2f2}
+body.dark .go{background:#2f9e73;border-color:#2f9e73;color:#fff}
+body.dark .row .sel{background:#2e4a3e!important;color:#fff}
+body.dark .file{background:#263b33!important;border-color:#3fbf8a!important;color:#8fe3bd!important}
+body.dark .key{background:#3d4145}
+body.dark main.empty footer{border-color:#3b3f43;box-shadow:none}
+body.dark main.empty footer textarea{border:0}
+</style>
+<script>
+/* فتح المحادثة على آخر رسالة */
+(() => {
+  const bottom = () => { const l = $('list'); l.scrollTop = l.scrollHeight; };
+  $('chats').addEventListener('click', e => {
+    if (!e.target.closest('.chat > button:first-child')) return;
+    requestAnimationFrame(bottom);
+    setTimeout(bottom, 300);
+  });
+})();
+</script>
+<style>
+#login .win .oauth{gap:10px;font-weight:700;padding:13px}
+#login .win .oauth.google{background:#fff;color:#1f1f1f;border-color:#fff}
+#login .win .oauth.apple{background:#000;color:#fff;border-color:#ffffff40}
+.oauth svg{width:20px;height:20px}
+</style>
+<script>
+/* الدخول بحساب Google أو Apple */
+(() => {
+  const icons = {
+    google: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.2H12v4.3h5.9a5 5 0 01-2.2 3.3v2.8h3.6c2.1-2 3.2-4.800 3.200-8.200z"/><path fill="#34A853" d="M12 23c3 0 5.4-1 7.2-2.6l-3.5-2.8c-1 .7-2.2 1-3.700 1-2.800 0-5.200-1.900-6.100-4.500H2.200v2.900A11 11 0 0012 23z"/><path fill="#FBBC05" d="M5.9 14.1a6.6 6.6 0 010-4.2V7H2.2a11 11 0 000 10z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.6l3.2-3.2A11 11 0 002.2 7l3.7 2.9C6.800 7.300 9.200 5.400 12 5.400z"/></svg>',
+    apple: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.7c0-2.4 2-3.5 2-3.6-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.2-2.800.8-3.500.8s-1.8-.8-3-.8c-1.5 0-3 .9-3.800 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.100 1.7 2.400 2.900 2.300 1.2 0 1.600-.7 3-.7s1.8.7 3 .7 2-1.1 2.8-2.3c.9-1.3 1.2-2.5 1.3-2.600-.1 0-2.500-1-2.500-3.600zM14.100 5.600c.600-.8 1.1-1.900 1-3-.9 0-2.1.6-2.700 1.4-.6.7-1.1 1.800-1 2.9 1 .1 2.100-.5 2.700-1.3z"/></svg>'
+  };
+  const add = (provider, label, options) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'oauth ' + provider;
+    b.innerHTML = icons[provider];
+    b.append(label);
+    b.onclick = async () => {
+      $('authMsg').textContent = 'جاري التحويل...';
+      try { sessionStorage.setItem('404oauth', '1'); } catch {}
+      const { error } = await db.auth.signInWithOAuth({ provider, options: { redirectTo: location.origin + location.pathname, ...options } });
+      if (error) $('authMsg').textContent = 'ما قدرت أفتح تسجيل الدخول، جرب مرة ثانية';
+    };
+    $('switch').before(b);
+  };
+  add('google', 'المتابعة بحساب Google', { queryParams: { prompt: 'select_account' } });
+  add('apple', 'المتابعة بحساب Apple', {});
+})();
+</script>
+<style>
+#login .pw{position:relative;display:block;direction:ltr}
+#login .win .pw input{padding-right:48px}
+#login .win #eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:40px;height:40px;padding:0;border:0;background:transparent}
+</style>
+<script>
+/* ترتيب شاشة الدخول + عين كلمة المرور */
+(() => {
+  const form = $('form'), pass = $('pass'), eye = $('eye');
+  const wrap = document.createElement('span');
+  wrap.className = 'pw';
+  pass.before(wrap);
+  wrap.append(pass, eye);
+
+  const paint = () => {
+    const show = pass.type === 'text';
+    eye.innerHTML = ic('eye');
+    eye.ariaLabel = eye.title = show ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور';
+    eye.style.color = show ? '#2ee59d' : '';
+    eye.hidden = !pass.value;
+  };
+  eye.onclick = () => { pass.type = pass.type === 'password' ? 'text' : 'password'; paint(); pass.focus(); };
+  pass.addEventListener('input', paint);
+  db.auth.onAuthStateChange(() => setTimeout(() => { if (!pass.value) pass.type = 'password'; paint(); }));
+  paint();
+
+  $('submit').before($('switch'));                       // إنشاء الحساب فوق
+  form.querySelector('.ver').before(...form.querySelectorAll('.oauth')); // Google و Apple آخر شي
 })();
 </script>
 </body>
