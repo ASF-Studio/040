@@ -114,7 +114,7 @@ aside #gear{border-top:1px solid #ffffff1f;border-radius:0;padding:12px 4px 2px;
     <input id="code" type="password" inputmode="numeric" dir="ltr" autocomplete="off" placeholder="رمز الدخول" aria-label="رمز الدخول" required>
     <button class="go" id="start">ابدأ الآن</button>
     <p id="authMsg" role="alert"></p>
-    <small class="ver">من استديو ASF، الإصدار 1.1</small>
+    <small class="ver">من استديو ASF، الإصدار 1.2</small>
   </form>
 </div>
 
@@ -159,7 +159,7 @@ aside #gear{border-top:1px solid #ffffff1f;border-radius:0;padding:12px 4px 2px;
       <button class="sq" id="mic" data-i="mic" aria-label="تكلم"></button>
       <button class="sq go" id="send" data-i="send" aria-label="إرسال"></button>
     </footer>
-    <small class="ver">من استديو ASF، الإصدار 1.1</small>
+    <small class="ver">من استديو ASF، الإصدار 1.2</small>
   </main>
 </div>
 <p id="msg" role="alert"></p>
@@ -2019,6 +2019,7 @@ addEventListener('message', async e => {
 .ux .picks .black{background:#212325;color:#fff}
 .ux .picks .sel{border-color:#2ee59d;box-shadow:0 0 24px #2ee59d99}
 .ux .done{background:#2ee59d;color:#04110c;border:0;font-weight:700;width:min(620px,100%);padding:14px;font-size:18px}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 @media(prefers-reduced-motion:reduce){#scene,#scene *,#scene::before,#scene::after{animation-duration:.01ms!important;animation-delay:0s!important}}
 </style>
 <script>
@@ -2031,7 +2032,17 @@ addEventListener('message', async e => {
   const swap = document.createElement('button');
   swap.type = 'button'; swap.id = 'theme'; swap.textContent = '◐';
   swap.title = swap.ariaLabel = 'أبيض أو أسود';
-  swap.onclick = () => pickTheme(!document.body.classList.contains('dark'));
+  // انتقال ناعم بين الفاتح والداكن: دائرة تتوسع من مكان الضغط
+  swap.onclick = e => {
+    const dark = !document.body.classList.contains('dark');
+    if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return pickTheme(dark);
+    const box = swap.getBoundingClientRect();
+    const x = e.clientX || box.left + box.width / 2, y = e.clientY || box.top + box.height / 2;
+    const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    document.startViewTransition(() => pickTheme(dark)).ready.then(() => document.documentElement.animate(
+      { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+      { duration: 700, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' }));
+  };
   // داخل الإعدادات > معلومات الحساب
   swap.textContent = 'تغيير اللون (فاتح / داكن)';
   $('out').before(swap);
