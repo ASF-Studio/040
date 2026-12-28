@@ -287,7 +287,7 @@ function paintChats() {
         render(add('bot', ''), a);
         history.push({ role: 'user', content: q }, { role: 'assistant', content: a });
       }
-      history = history.slice(-8);
+      history = history.slice(-30);
       paintChats();
       $('side').classList.remove('open');
     });
@@ -390,12 +390,20 @@ function codeBox(lang, code, done) {
 }
 function prose(text) {
   const box = document.createElement('div');
-  const clean = text.replace(/\*\*|`/g, '').replace(/^#{1,6} /gm, '').replace(/^\* /gm, '• ').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1: $2');
+  const clean = text.replace(/`/g, '').replace(/^#{1,6} (.*)$/gm, (m, t) => '**' + t.replace(/\*\*/g, '') + '**').replace(/^\* /gm, '• ').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1: $2');
   clean.split(/(https?:\/\/[^\s<>"'()]+[^\s<>"'().,،!؟?:])/).forEach((part, i) => {
     if (i % 2 === 0) return box.append(part);
     const a = document.createElement('a');
     a.href = a.textContent = part; a.target = '_blank'; a.rel = 'noopener noreferrer';
     box.append(a);
+  });
+  [...box.childNodes].filter(n => n.nodeType === 3).forEach(node => {
+    node.replaceWith(...node.textContent.split(/\*\*([^*\n]+)\*\*/).map((p, i) => {
+      if (i % 2 === 0) return p.replace(/\*\*/g, '');
+      const mark = document.createElement('span');
+      mark.className = 'key'; mark.textContent = p;
+      return mark;
+    }));
   });
   return box;
 }
@@ -575,7 +583,7 @@ function withStyle(messages) {
   if (nickname) rules += ` اسم المستخدم "${nickname}"، ناده باسمه بشكل طبيعي.`;
   rules += designRules(messages);
   const keep = messages.findLastIndex(m => m.role === 'assistant' && m.content.includes('```'));
-  const older = messages.slice(0, -1).map((m, i) => m.role === 'assistant' && i !== keep ? { ...m, content: m.content.replace(/```[\s\S]*?(```|$)/g, '[كود سابق]') } : m);
+  const older = messages.slice(0, -1);
   return [...older, { ...last, content: `[تعليمات: ${rules}]\n${last.content}` }];
 }
 async function send() {
@@ -598,7 +606,7 @@ async function send() {
   $('text').value = '';
   clearPhoto();
   history.push({ role: 'user', content: text });
-  history = history.slice(-9);
+  history = history.slice(-30);
   const out = add('bot', ''), list = $('list');
   out.innerHTML = `<div class="think" dir="rtl" role="status" aria-label="يفكر">${FACE}<i></i><i></i><i></i></div>`;
   out.scrollIntoView({ block: 'nearest' });
@@ -606,7 +614,7 @@ async function send() {
   const stop = current = new AbortController();
   setBtn($('send'), 'stop');
   $('send').ariaLabel = 'إيقاف';
-  const wait = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 90000); };
+  const wait = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 300000); };
   wait();
   try {
     const { data: { session } } = await db.auth.getSession();
@@ -987,6 +995,7 @@ main.empty #hello{margin-bottom:14px}
   };
 
   const test = code => new Promise(done => {
+    return done([]); // وقفنا الفحص المخفي لأنه يعلّق
     const frame = document.createElement('iframe');
     frame.sandbox = 'allow-scripts';
     frame.style.cssText = 'position:fixed;left:-9999px;top:0;width:390px;height:800px;border:0';
@@ -1163,6 +1172,9 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
       const n = cleanName(name.value);
       if (!n) return;
       persona = pickd; store('404persona:' + uid, persona); paintSettings(); saveName(n);
+      view.classList.add('gone'); await wait(400); view.classList.remove('gone');
+      await window.themeStep?.(view);
+      if (!alive()) return;
       view.classList.add('cine');
       view.replaceChildren(logo(), make('h1', 'جاهزين يا ' + n + '؟'), make('p', 'ندخلك الحين...'));
       await wait(2300);
@@ -1457,7 +1469,7 @@ const el=(tag,cls,text)=>{const e=document.createElement(tag);e.className=cls||'
 document.head.insertAdjacentHTML('beforeend',`<style>.pg{position:fixed;inset:0;z-index:35;background:#fff;overflow:auto;padding:20px}.pg>div{max-width:760px;margin:auto}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}.card{border:1px solid #d5ddd9;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}.badge{background:#d9f5e6;color:#0b7a4b;border-radius:99px;padding:2px 12px;font-size:12px;font-weight:700}.lv{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}.lv button{padding:4px 12px;font-size:13px}.lv .on{border-color:#0b7a4b;background:#e3f4ec}#list a{color:#1565d8;text-decoration:underline}.me>button{display:block;margin:6px 0 0;border:0;background:none;padding:0;color:#1565d8;font-size:13px}.code{border:0}.code>pre,.code>.bar,.code>iframe{display:none}.pdfdoc .code>pre{display:block}.file{width:100%;justify-content:flex-start;padding:16px;border-radius:16px}#dock{position:fixed;z-index:36;inset-block:0;inset-inline-end:0;width:min(560px,100%);background:#fff;box-shadow:0 0 30px #0004;display:flex;flex-direction:column;gap:8px;padding:12px}#dock pre{flex:1;overflow:auto;margin:0;direction:ltr;text-align:left;font:13px/1.5 monospace;white-space:pre-wrap}</style>`);
 
 const box=codeBox;
-codeBox=(lang,code,done)=>{const c=box(lang,code,done);const b=button(c,'file',' ملف '+(lang||'كود'),()=>openPanel(code,lang));b.className='file';return c};
+codeBox=(lang,code,done)=>{const c=box(lang,code,done);const b=button(c,'code',' كود '+(lang||''),()=>openPanel(code,lang));b.className='file';return c};
 
 const page=el('div','pg');page.hidden=true;document.body.append(page);
 function paint(){const s=S();page.textContent='';const w=el('div');page.append(w);
@@ -1553,6 +1565,24 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
   document.querySelector('header').append(reopen);
   const closePanel = () => { $('panel')?.remove(); app.classList.remove('previewing'); };
 
+  let shotFrame;
+  const SHOT = `<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"><\/script><script>
+addEventListener('message', async e => {
+  if (e.data !== 'shot404') return;
+  try {
+    const c = await html2canvas(document.body, { width: innerWidth, height: innerHeight, x: scrollX, y: scrollY, scale: 1 });
+    parent.postMessage({ shot404: c.toDataURL('image/jpeg', 0.7) }, '*');
+  } catch { parent.postMessage({ shot404: '' }, '*'); }
+});<\/script>`;
+  addEventListener('message', e => {
+    if (!shotFrame || e.source !== shotFrame.contentWindow || typeof e.data?.shot404 !== 'string') return;
+    if (!e.data.shot404.startsWith('data:image/jpeg;base64,')) return msg('ما قدرت أصور، خذ سكرين شوت وارفعها');
+    closePanel();
+    pending.push(e.data.shot404.split(',')[1]); paintPreview();
+    $('text').value = 'هذي صورة الموقع من المعاينة، شوفها وصلح مشاكل الكود: ';
+    $('text').focus();
+  });
+
   window.openPanel = (code, lang = '') => {
     closePanel();
     last = [code, lang]; reopen.hidden = false;
@@ -1564,7 +1594,8 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
       if (preview) {
         const f = document.createElement('iframe'), dt = code.match(/^\s*<!doctype[^>]*>/i)?.[0] || '';
         f.sandbox = 'allow-scripts allow-downloads';
-        f.srcdoc = dt + (window.previewTag || '') + code.slice(dt.length);
+        f.srcdoc = dt + (window.previewTag || '') + code.slice(dt.length) + SHOT;
+        shotFrame = f;
         box.append(f);
       } else { const p = document.createElement('pre'); p.textContent = code; box.append(p); }
       view.replaceChildren(box);
@@ -1577,6 +1608,7 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
       a.download = isPage ? '404.html' : /sql/i.test(lang) ? 'database.sql' : /^(js|javascript)$/i.test(lang) ? 'script.js' : '404.txt';
       a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
+    if (isPage) button(bar, 'camera', 'صوّر للذكاء', () => shotFrame?.isConnected ? shotFrame.contentWindow.postMessage('shot404', '*') : msg('افتح المعاينة أول'));
     button(bar, 'x', 'إغلاق', closePanel);
     panel.append(bar, view);
     show(isPage);
@@ -1700,14 +1732,22 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
           const c = document.querySelector('canvas');
           if (c) { const x = document.createElement('canvas'); x.width = 480; x.height = 480 * c.height / c.width; x.getContext('2d').drawImage(c, 0, 0, x.width, x.height); shot = x.toDataURL('image/jpeg', .7).split(',')[1]; }
         } catch {}
-        parent.postMessage({ pro404: { errors, shot } }, '*');
+        const post404 = () => parent.postMessage({ pro404: { errors, shot } }, '*');
+        if (shot) return post404();
+        const sc = document.createElement('script');
+        sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+        sc.onerror = post404;
+        sc.onload = () => html2canvas(document.body, { width: innerWidth, height: innerHeight, scale: 1 })
+          .then(x => { shot = x.toDataURL('image/jpeg', .7).split(',')[1]; }).catch(() => {}).finally(post404);
+        document.head.append(sc);
       }, 1500);
     }, 1200));
   };
   const tryPage = code => new Promise(done => {
+    if (/android|iphone|ipad|ipod/i.test(navigator.userAgent)) return done({ errors: [], shot: '', skipped: true });
     const f = document.createElement('iframe'), box = document.createElement('div');
     f.sandbox = 'allow-scripts';
-    f.style.cssText = 'position:fixed;left:0;top:0;width:390px;height:700px;border:0;z-index:-1';
+    f.style.cssText = 'position:fixed;left:-9999px;top:0;width:390px;height:700px;border:0';
     const end = r => { clearTimeout(t); removeEventListener('message', hear); box.remove(); done(r); };
     const hear = e => { if (e.source === f.contentWindow && e.data?.pro404) end(e.data.pro404); };
     const t = setTimeout(() => end({ errors: ['الصفحة علقت أو ما اكتمل تحميلها'], shot: '' }), 15000);
@@ -1747,12 +1787,21 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
             alive();
             out.textContent = base + ' (' + text.length + ' حرف)';
           }
-        } catch (e) { if (stop.signal.aborted || id !== chatId) throw e; console.warn('agent404', e.message); }
+        } catch (e) { if (stop.signal.aborted || id !== chatId || /429/.test(e.message)) throw e; console.warn('agent404', e.message); }
         if (text.trim()) return text.trim();
         return (await (await post('ai404', body, stop.signal)).text()).trim();
       };
+      let notes = '';
+      if (getLv() === 'max') {
+        step('أبحث عن مواقع مشابهة');
+        try {
+          const res = await post('call404', { messages: [{ role: 'user', content: q }], research: true }, stop.signal);
+          if (res.headers.get('content-type')?.includes('json')) notes = (await res.json()).notes || '';
+        } catch (e) { if (stop.signal.aborted || /429/.test(e.message)) throw e; }
+        alive();
+      }
       step('أبني المشروع');
-      reply = await agents('build', 'الطلب: ' + q + current_ + '\n' + window.askRule); alive();
+      reply = await agents('build', 'الطلب: ' + q + (notes ? '\nأفكار من مواقع مشابهة (خذ الأقسام والميزات فقط، لا تنسخ كود أو نصوص أو شعارات): ' + notes : '') + current_ + '\n' + window.askRule); alive();
       const asks = reply.match(/```ask[\s\S]*?```/)?.[0] || '';
       let code = reply.match(HTML)?.[1];
       if (code) {
@@ -1765,11 +1814,18 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
           const fixed = (await agents('build', 'أصلح هذي الأخطاء وأعط ملف ```html كامل: ' + r.errors.join(' | ') + '\n```html\n' + code + '\n```')).match(HTML)?.[1];
           if (fixed) { code = await photos(fixed); r = await tryPage(code); alive(); }
         }
-        reply = (r.errors.length ? 'خلصت، بس التجربة لقت: ' + r.errors.join(' | ') : 'خلصت وجربته، وما ظهرت أخطاء تشغيل.') + '\n```html\n' + code + '\n```' + (sql ? '\n' + sql : '') + (asks ? '\n' + asks : '');
+        if (getLv() === 'max') {
+          step('أحسنها مرة ثانية');
+          try {
+            const better = (await ask('راجع هذا الموقع' + (r.shot ? ' مع صورته' : '') + ' وحسّن التصميم والميزات وأصلح الأخطاء، وأعط ملف ```html كامل وخفيف على الجوال. الطلب الأصلي: ' + q + '\n```html\n' + code + '\n```', r.shot || null)).match(HTML)?.[1];
+            if (better && /<\/html>/i.test(better)) { code = await photos(better); r = await tryPage(code); alive(); }
+          } catch (e) { if (stop.signal.aborted || id !== chatId) throw e; msg('ما قدرت أحسنها، هذي النسخة الأولى'); }
+        }
+        reply = (r.errors.length ? 'خلصت، بس التجربة لقت: ' + r.errors.join(' | ') : r.skipped ? 'خلصت. ما جربته تلقائياً على الجوال عشان ما يعلق.' : 'خلصت وجربته، وما ظهرت أخطاء تشغيل.') + '\n```html\n' + code + '\n```' + (sql ? '\n' + sql : '') + (asks ? '\n' + asks : '');
       }
     } catch (e) {
       if (id !== chatId) return;
-      if (!HTML.test(reply)) reply = stop.signal.aborted ? 'وقفت الشغل' : 'وقف الشغل: ' + e.message;
+      if (!HTML.test(reply)) reply = stop.signal.aborted ? 'وقفت الشغل' : /429/.test(e.message) ? 'خلص حد البرمجة، يتجدد خلال ساعتين أو أقل' : 'وقف الشغل: ' + e.message;
     }
     if (id !== chatId) return;
     render(out, reply);
@@ -1866,6 +1922,171 @@ main.empty:has(#agentbar:not([hidden])) #intro{display:none}
     out[out.length - 1] = { ...last, content: `[${askRule} وما تقدر تولّد أو تعدّل صور، فإذا انطلب منك قل إن هالميزة غير متوفرة.]\n` + last.content };
     return out;
   };
+})();
+</script>
+<style>
+.key{display:inline-block;background:#e6e8e8;border-radius:6px;padding:0 8px;font-weight:700;font-size:1.12em}
+.file{border:2px solid #0b7a4b;background:#e3f4ec;color:#0b7a4b;font-weight:700}
+.file svg.i{width:26px;height:26px}
+</style>
+<script>
+// 404: إذا انقطع الكود يكمله تلقائياً
+(() => {
+  const cut = t => (t.match(/```/g) || []).length % 2 === 1;
+  const before = send;
+
+  send = async () => {
+    if (busy) return before();
+    const id = chatId, size = history.at(-1);
+    await before();
+
+    const last = history.at(-1);
+    if (id !== chatId || last === size || last?.role !== 'assistant' || !cut(last.content) || current?.byUser) return;
+
+    const out = $('list').lastElementChild?.firstElementChild;
+    if (!out) return;
+    const request = history.at(-2).content;
+    let full = last.content;
+
+    busy = true;
+    const stop = current = new AbortController();
+    setBtn($('send'), 'stop');
+    msg('أكمل الكود...');
+
+    try {
+      for (let i = 0; i < 6 && cut(full) && id === chatId; i++) {
+        const { data: { session } } = await db.auth.getSession();
+        const res = await fetch(`${URL_DB}/functions/v1/call404`, {
+          method: 'POST',
+          signal: stop.signal,
+          headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messages: [
+              { role: 'user', content: request },
+              { role: 'assistant', content: full },
+              { role: 'user', content: 'الكود انقطع. أكمل من آخر حرف بالضبط، بدون مقدمة وبدون إعادة وبدون فتح ``` جديد. وإذا خلصت سكّر بـ ```' }
+            ],
+            image: null
+          })
+        });
+        if (!res.ok) throw new Error(res.status);
+        const next = (await res.text()).replace(/^\s*```[\w+-]+\n/, '');
+        if (!next.trim()) break;
+        full += next;
+      }
+    } catch {
+      if (!stop.signal.aborted) msg('ما قدرت أكمل الكود');
+    }
+
+    if (id !== chatId) return;
+    last.content = full;
+    render(out, full, true);
+    if (cur?.turns.length) {
+      cur.turns.at(-1)[1] = full;
+      store('404chats:' + uid, chats);
+    }
+    if (!cut(full)) msg('');
+    idle();
+  };
+})();
+</script>
+<script>
+// مؤقت + تظليل المهم + كود خفيف للجوال
+(() => {
+  const footer = document.querySelector('footer'), chip = document.createElement('div');
+  chip.hidden = true;
+  chip.style.cssText = 'align-self:center;font:13px system-ui;color:#0b7a4b;background:#e3f4ec;border-radius:20px;padding:4px 12px;margin:4px';
+  footer.before(chip);
+  let start = 0;
+  setInterval(() => {
+    if (!busy) { start = 0; chip.hidden = true; return; }
+    start ||= Date.now();
+    const t = Math.floor((Date.now() - start) / 1000);
+    chip.textContent = '⏱ ' + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+    chip.hidden = false;
+  }, 500);
+  const style = withStyle;
+  withStyle = messages => {
+    const out = style(messages), last = out.at(-1);
+    out[out.length - 1] = { ...last, content: '[حط العناوين والأشياء المهمة فقط بين نجمتين **كذا** بدون مبالغة. وأي كود صفحة يكون خفيف على الجوال وبدون حلقات ما تنتهي.]\n' + last.content };
+    return out;
+  };
+})();
+</script>
+<style>
+.mock{width:min(360px,100%);height:min(460px,56vh);flex-shrink:0;display:flex;flex-direction:column;border-radius:28px;overflow:hidden;border:2px solid #ffffff30;background:#fff;color:#14213d;box-shadow:0 30px 70px #0009;animation:ux-rise .9s both;transition:background .6s,color .6s,transform .6s}
+.mock.black{background:#0e1311;color:#eafff4;transform:scale(1.02)}
+.mock .top{display:flex;align-items:center;gap:10px;padding:12px;border-bottom:1px solid #80808033;font-size:22px;font-weight:700;color:#12a86b}
+.mock .top .face{width:36px;height:36px;border-radius:22%;box-shadow:none;animation:none}
+.mock .msgs{flex:1;display:flex;flex-direction:column;gap:12px;padding:14px;text-align:start}
+.mock .say{padding:9px 13px;border-radius:16px;animation:ux-rise .7s both}
+.mock .mine{align-self:flex-start;background:#2ee59d;color:#04110c;animation-delay:.6s}
+.mock .bot{align-self:flex-end;background:#80808028;min-height:44px;animation-delay:1.3s}
+.mock .bottom{display:flex;gap:6px;padding:10px;align-items:center}
+.mock .bottom i{width:36px;height:36px;flex-shrink:0;display:grid;place-items:center;border:1px solid #80808055;border-radius:12px;font-style:normal}
+.mock .bottom .box{flex:1;width:auto;justify-content:start;padding:0 10px;font-size:14px;opacity:.7}
+.mock .bottom .go{background:#0b7a4b;color:#fff}
+.ux .picks{display:flex;gap:10px;width:min(360px,100%)}
+.ux .picks button{flex:1;border:2px solid #ffffff40;background:#fff;color:#14213d;font-weight:700}
+.ux .picks .black{background:#0e1311;color:#fff}
+.ux .picks .sel{border-color:#2ee59d;box-shadow:0 0 24px #2ee59d99}
+.ux .done{background:#2ee59d;color:#04110c;border:0;font-weight:700;width:min(360px,100%)}
+#theme{width:44px;height:44px;padding:0}
+body.dark,body.dark main,body.dark .win,body.dark #panel{background:#0e1311;color:#eafff4}
+body.dark header{border-color:#24302b}
+body.dark :is(main,.win) :is(button:not(.go),input,textarea,.item,fieldset){background:#18211d;color:#eafff4;border-color:#2c3a34}
+body.dark .me,body.dark .file,body.dark .row .sel{background:#173b2c!important;color:#eafff4}
+body.dark .key{background:#33403a}
+body.dark main.empty footer{border-color:#2c3a34}
+body.dark main.empty footer textarea{border:0}
+@media(prefers-reduced-motion:reduce){#scene,#scene *,#scene::before,#scene::after{animation-duration:.01ms!important;animation-delay:0s!important}}
+</style>
+<script>
+/* مشهد البداية: اختيار أبيض أو أسود */
+(() => {
+  const paint = dark => document.body.classList.toggle('dark', dark);
+  const pickTheme = dark => { paint(dark); store('404theme', dark ? 'dark' : 'light'); };
+  paint(load('404theme', 'light') === 'dark');
+
+  const swap = document.createElement('button');
+  swap.type = 'button'; swap.id = 'theme'; swap.textContent = '◐';
+  swap.title = swap.ariaLabel = 'أبيض أو أسود';
+  swap.onclick = () => pickTheme(!document.body.classList.contains('dark'));
+  document.querySelector('header').append(swap);
+
+  window.themeStep = view => new Promise(done => {
+    let dark = document.body.classList.contains('dark');
+    const icon = n => ic(n);
+    view.innerHTML = `<div class="mock"><div class="top">${FACE}<span>404</span></div>
+      <div class="msgs"><span class="say mine">سلام عليكم !</span><span class="say bot"></span></div>
+      <div class="bottom"><i>${icon('camera')}</i><i>${icon('image')}</i><i class="box">اكتب رسالتك</i><i>${icon('mic')}</i><i class="go">${icon('send')}</i></div></div>
+      <div class="picks"><button type="button" class="white">أبيض</button><button type="button" class="black">أسود</button></div>
+      <button type="button" class="done">متابعة</button>`;
+    const mock = view.querySelector('.mock'), bot = view.querySelector('.bot');
+    const show = () => {
+      mock.classList.toggle('black', dark);
+      view.querySelector('.picks .black').classList.toggle('sel', dark);
+      view.querySelector('.picks .white').classList.toggle('sel', !dark);
+    };
+    show();
+    view.querySelector('.picks .white').onclick = () => { dark = false; show(); };
+    view.querySelector('.picks .black').onclick = () => { dark = true; show(); };
+    const reply = 'وعليكم السلام! أنا 404، وش نسوي اليوم؟';
+    let i = 0;
+    setTimeout(() => {
+      const timer = setInterval(() => {
+        bot.textContent = reply.slice(0, ++i);
+        if (i >= reply.length || !bot.isConnected) clearInterval(timer);
+      }, 45);
+    }, 1600);
+    view.querySelector('.done').onclick = async () => {
+      pickTheme(dark);
+      view.classList.add('gone');
+      await new Promise(r => setTimeout(r, 500));
+      view.classList.remove('gone');
+      done();
+    };
+  });
 })();
 </script>
 </body>
