@@ -2566,5 +2566,45 @@ footer:has(.held:not([hidden])){flex-wrap:wrap}
 .pastes .drop svg.i{width:13px;height:13px}
 .held .paste{cursor:default}
 </style>
+<style>
+body.dark #panel .view,body.dark #panel .view>div,body.dark #panel pre{background:#1c1d1f;color:#ececec}
+#send.working{position:relative;animation:beat404 1.2s ease-in-out infinite}
+#send.working::after{content:'';position:absolute;inset:-4px;border-radius:16px;border:2px solid transparent;border-top-color:#2ee59d;border-bottom-color:#2ee59d;animation:ring404 1.4s linear infinite;pointer-events:none}
+@keyframes beat404{50%{transform:scale(.93)}}
+@keyframes ring404{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){#send.working,#send.working::after{animation:none}}
+</style>
+<script>
+(() => {
+  /* أنيميشن زر الإيقاف */
+  setInterval(() => $('send').classList.toggle('working', busy), 200);
+
+  /* ترحيب يتغير: ما يتكرر إلا بعد ما تخلص كل التركيبات */
+  const A = ['هلا والله', 'يا هلا', 'حيّاك', 'أرحب', 'نورت', 'يا مرحبا', 'مساحتك جاهزة', 'أبشر بعزك', 'على خشمي', 'جاهز لك', 'يا حي الله', 'منور المكان'];
+  const B = ['وش نسوي اليوم؟', 'وش في بالك؟', 'وش نبني الحين؟', 'عطني فكرتك', 'وين نبدأ؟', 'وش تبغى نضبط؟', 'وش المشروع الجاي؟', 'قل وتم', 'وش ودك تجرب؟', 'خلنا نبدع', 'وش أقدر أخدمك فيه؟', 'سولف لي عن فكرتك'];
+  const greet = () => {
+    let used = load('404greets', []);
+    if (used.length >= A.length * B.length) used = used.slice(-1);
+    const free = [...Array(A.length * B.length).keys()].filter(i => !used.includes(i));
+    const n = pick(free);
+    store('404greets', [...used, n]);
+    $('hello').textContent = A[Math.floor(n / B.length)] + '، ' + B[n % B.length];
+  };
+  greet();
+  const resetPrev = reset;
+  reset = () => { const had = $('list').childElementCount; resetPrev(); if (had) greet(); };
+
+  /* إذا خلصت حصة الذكاء الأساسي نحول للاحتياطي */
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (url, options) => {
+    const res = await realFetch(url, options);
+    if (res.status !== 429 || !/\/functions\/v1\/(call404|ai404|agent404)$/.test(String(url))) return res;
+    try {
+      const backup = await realFetch(URL_DB + '/functions/v1/backup404', options);
+      return backup.ok ? backup : res;
+    } catch { return res; }
+  };
+})();
+</script>
 </body>
 </html>
