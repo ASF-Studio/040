@@ -108,15 +108,12 @@ aside #gear{border-top:1px solid #ffffff1f;border-radius:0;padding:12px 4px 2px;
 </head>
 <body>
 <div id="login" class="modal" hidden>
-  <form class="win" id="form" role="dialog" aria-label="تسجيل الدخول">
+  <form class="win" id="form" role="dialog" aria-label="ابدأ الآن">
     <span data-face></span>
-    <h2 id="title">تسجيل الدخول</h2>
-    <label>البريد الإلكتروني<input id="email" type="email" dir="ltr" autocomplete="email" required></label>
-    <label>كلمة المرور<input id="pass" type="password" dir="ltr" minlength="6" autocomplete="current-password" required></label>
-    <button type="button" id="eye" data-i="eye">إظهار كلمة المرور</button>
-    <button class="go" id="submit">تسجيل الدخول</button>
+    <h2>أهلًا بك في 404</h2>
+    <input id="code" type="password" inputmode="numeric" dir="ltr" autocomplete="off" placeholder="رمز الدخول" aria-label="رمز الدخول" required>
+    <button class="go" id="start">ابدأ الآن</button>
     <p id="authMsg" role="alert"></p>
-    <button type="button" id="switch">ليس لديك حساب؟ إنشاء حساب</button>
     <small class="ver">من استديو ASF، الإصدار 1.1</small>
   </form>
 </div>
@@ -137,7 +134,7 @@ aside #gear{border-top:1px solid #ffffff1f;border-radius:0;padding:12px 4px 2px;
     <h3>يكلمك كأنه</h3><div class="row" id="kinds"></div>
     <h3>أسلوبه</h3><div class="row" id="tones"></div>
     <h3>الحساب</h3><p id="account" dir="ltr" style="color:inherit"></p>
-    <button id="out" data-i="exit">تسجيل الخروج</button>
+    <button id="out" style="display:none" data-i="exit">تسجيل الخروج</button>
     <button class="go" id="close">تم</button>
   </div>
 </div>
@@ -185,7 +182,7 @@ $('gear').insertAdjacentHTML('beforeend', ic('gear'));
 document.querySelectorAll('[data-i]').forEach(x => x.insertAdjacentHTML('afterbegin', ic(x.dataset.i)));
 $('fav').href = 'data:image/svg+xml,' + encodeURIComponent(FACE);
 
-const URL_DB = 'https://ayfxtomfqrantxmpqgof.supabase.co', KEY = 'sb_publishable_2d8TzhMCRIuc6daKrObBGA_7i0jUIxe';
+const URL_DB = 'https://rtftjolqjubpnzcipycu.supabase.co', KEY = 'sb_publishable_7vofcCAv4iigc7QJonSSsw_KT6z-BQz';
 const db = window.supabase.createClient(URL_DB, KEY);
 const msg = t => $('msg').textContent = t;
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -193,41 +190,28 @@ const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 const KINDS = { robot: 'روبوت', human: 'إنسان' };
 const TONES = { 'حنون': 'دافي ولطيف ومشجع', 'صريح': 'مباشر بدون مجاملة', 'غاضب': 'معصّب بشكل تمثيلي خفيف بدون سب ولا إهانة', 'مرح': 'خفيف دم', 'هادئ': 'هادي ومتأني', 'رسمي': 'محترم ومؤدب بدون مزح', 'محفّز': 'حماسي يدفع للإنجاز' };
 let history = [], pending = [], queue = Promise.resolve(), imageTurns = 0, lastImage = '', busy = false, chatId = 0, current, rec, speaking;
-let uid = '', persona, chats = [], cur = null, signup = false, nickname = '';
+let uid = '', persona, chats = [], cur = null, nickname = '';
 
-/* الدخول */
-$('switch').onclick = () => {
-  signup = !signup;
-  const t = signup ? 'إنشاء حساب' : 'تسجيل الدخول';
-  $('title').textContent = t;
-  setBtn($('submit'), 'like', t);
-  $('switch').textContent = signup ? 'لديك حساب؟ تسجيل الدخول' : 'ليس لديك حساب؟ إنشاء حساب';
-  $('pass').autocomplete = signup ? 'new-password' : 'current-password';
-  $('authMsg').textContent = '';
-};
-$('eye').onclick = () => {
-  const show = $('pass').type === 'password';
-  $('pass').type = show ? 'text' : 'password';
-  setBtn($('eye'), 'eye', show ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور');
-};
+/* البدء: دخول كزائر بدون بريد ولا كلمة مرور */
+const CODE = '591125'; // رمز مؤقت
 $('form').onsubmit = async e => {
   e.preventDefault();
   const note = t => $('authMsg').textContent = t;
-  $('submit').disabled = true; note('جاري التحقق...');
+  if ($('code').value.trim() !== CODE) return note('رمز الدخول غير صحيح');
+  $('start').disabled = true; note('لحظة...');
   try {
-    const { data, error } = await db.auth[signup ? 'signUp' : 'signInWithPassword']({ email: $('email').value.trim(), password: $('pass').value });
-    if (error) note(/invalid login/i.test(error.message) ? 'البريد أو كلمة المرور غير صحيحة' : /not confirmed/i.test(error.message) ? 'أكد بريدك أولاً' : error.message);
-    else note(data.session ? '' : 'أرسلنا رسالة تأكيد إلى بريدك، أكد الحساب ثم سجل الدخول');
+    const { error } = await db.auth.signInAnonymously();
+    note(!error ? '' : /anonymous/i.test(error.message) ? 'الدخول كزائر غير مفعّل في Supabase' : error.message);
   } catch { note('تعذر الاتصال، تأكد من الإنترنت'); }
-  $('submit').disabled = false;
+  $('start').disabled = false;
 };
 db.auth.onAuthStateChange((e, s) => {
   $('login').hidden = !!s; $('app').hidden = !s;
   const id = s?.user.id || '';
   if (id === uid) return;
   uid = id; reset();
-  $('settings').hidden = true; $('pass').value = '';
-  $('account').textContent = s?.user.email || '';
+  $('settings').hidden = true; $('code').value = '';
+  $('account').textContent = s?.user.email || 'زائر';
   chats = uid ? load('404chats:' + uid, []) : [];
   persona = (uid && load('404persona:' + uid, null)) || { kind: 'robot', tone: 'حنون' };
   paintSettings(); paintChats();
@@ -1634,7 +1618,7 @@ addEventListener('message', async e => {
     folio: ['مستشار معرض أعمال: اختيار الأعمال وكتابة النبذة وعرضها', ['اكتب نبذتي', 'رتّب أعمالي', 'سو لي موقع أعمالي']]
   };
   const BUILD = /(سو|صمم|ابني|برمج|طور|ابي|أبي|ابغى).{0,30}(موقع|متجر|تطبيق|لعب|صفحة|تصميم|منيو|نظام|حجز)/;
-  const ALL = 'سلّم كل شي مرة وحدة بنفس الرد بدون ما تنتظر يطلب: ملف ```html كامل فيه CSS وجافا سكربت، وإذا فيه بيانات تنحفظ أعط معه ملف ```sql كامل لـ Supabase (الجداول والعلاقات وسياسات RLS) وخطوات تشغيل قصيرة. الصفحة لازم تشتغل ببيانات تجريبية واضحة قبل ربط القاعدة، ولا تحط مفاتيح سرية. للصور الفوتوغرافية لا تحط روابط، اكتب src="PHOTO:وصف إنجليزي دقيق للشي المطلوب" بدون علامات تنصيص أو أقواس داخل الوصف (8 صور مختلفة بالكثير).';
+  const ALL = 'سلّم كل شي مرة وحدة بنفس الرد بدون ما تنتظر يطلب: ملف ```html كامل فيه CSS وجافا سكربت، وإذا فيه بيانات تنحفظ أعط معه ملف ```sql كامل لـ Supabase (الجداول والعلاقات وسياسات RLS) وخطوات تشغيل قصيرة. الصفحة لازم تشتغل ببيانات تجريبية واضحة قبل ربط القاعدة، ولا تحط مفاتيح سرية. لا تستخدم صور فوتوغرافية ولا روابط صور، استخدم رسومات SVG أو CSS.';
   let agent = null;
   const bar = document.createElement('div'); bar.id = 'agentbar'; bar.hidden = true;
   document.querySelector('footer').before(bar);
@@ -2187,36 +2171,6 @@ body.dark main.empty footer textarea{border:0}
     requestAnimationFrame(bottom);
     setTimeout(bottom, 300);
   });
-})();
-</script>
-<style>
-#login .pw{position:relative;display:block;direction:ltr}
-#login .win .pw input{padding-right:48px}
-#login .win #eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:40px;height:40px;padding:0;border:0;background:transparent}
-</style>
-<script>
-/* ترتيب شاشة الدخول + عين كلمة المرور */
-(() => {
-  const form = $('form'), pass = $('pass'), eye = $('eye');
-  const wrap = document.createElement('span');
-  wrap.className = 'pw';
-  pass.before(wrap);
-  wrap.append(pass, eye);
-
-  const paint = () => {
-    const show = pass.type === 'text';
-    eye.innerHTML = ic('eye');
-    eye.ariaLabel = eye.title = show ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور';
-    eye.style.color = show ? '#2ee59d' : '';
-    eye.hidden = !pass.value;
-  };
-  eye.onclick = () => { pass.type = pass.type === 'password' ? 'text' : 'password'; paint(); pass.focus(); };
-  pass.addEventListener('input', paint);
-  db.auth.onAuthStateChange(() => setTimeout(() => { if (!pass.value) pass.type = 'password'; paint(); }));
-  paint();
-
-  $('submit').before($('switch'));                       // إنشاء الحساب فوق
-  form.querySelector('.ver').before(...form.querySelectorAll('.oauth')); // Google و Apple آخر شي
 })();
 </script>
 <script>
