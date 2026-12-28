@@ -1744,6 +1744,63 @@ addEventListener('message', async e => {
     box.append(f); document.body.append(box);
   });
 
+  /* الطور الخرافي: 12 جولة وصور داخل إطار لابتوب */
+  const ROUNDS = 12;
+  const FOCUS = ['ترتيب الأقسام ووضوح المحتوى', 'الهوية البصرية: الألوان والخطوط', 'المنيو أو المنتجات والأسعار', 'الطلب والسلة والتواصل', 'الجوال واللمس', 'الموقع الجغرافي وساعات العمل', 'حركات ناعمة وخفيفة', 'السرعة وتخفيف الكود', 'سهولة الوصول وتباين النصوص', 'اختبار كل زر ونموذج وإصلاحه', 'لمسات نهائية ومراجعة كاملة'];
+  const shoot = code => new Promise(done => {
+    const f = document.createElement('iframe'), box = document.createElement('div'), shots = [];
+    f.sandbox = 'allow-scripts';
+    f.style.cssText = 'position:fixed;left:-9999px;top:0;width:1280px;height:800px;border:0';
+    const end = () => { clearTimeout(t); removeEventListener('message', hear); box.remove(); done(shots); };
+    const hear = e => {
+      if (e.source !== f.contentWindow) return;
+      if (e.data?.snap?.startsWith('data:image/jpeg')) shots.push(e.data.snap);
+      if (e.data?.snapEnd) end();
+    };
+    const t = setTimeout(end, 40000);
+    addEventListener('message', hear);
+    const cam = () => addEventListener('load', () => {
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+      s.onerror = () => parent.postMessage({ snapEnd: 1 }, '*');
+      s.onload = async () => {
+        const wait = () => new Promise(r => setTimeout(r, 700));
+        const snap = async () => {
+          await wait();
+          try {
+            const c = await html2canvas(document.body, { useCORS: true, scale: .6, width: innerWidth, height: innerHeight, x: scrollX, y: scrollY });
+            parent.postMessage({ snap: c.toDataURL('image/jpeg', .75) }, '*');
+          } catch {}
+        };
+        await snap();
+        const tabs = [...document.querySelectorAll('nav a, nav button, [data-page]')].slice(0, 6);
+        for (const el of tabs) {
+          const href = el.getAttribute('href') || '';
+          if (href.length > 1 && href[0] === '#') document.getElementById(href.slice(1))?.scrollIntoView();
+          else if (el.tagName !== 'A') el.click();
+          else continue;
+          await snap();
+        }
+        if (!tabs.length) for (let y = innerHeight, n = 0; y < document.body.scrollHeight && n < 6; y += innerHeight, n++) { scrollTo(0, y); await snap(); }
+        parent.postMessage({ snapEnd: 1 }, '*');
+      };
+      document.head.append(s);
+    });
+    const dt = code.match(/^\s*<!doctype[^>]*>/i)?.[0] || '';
+    f.srcdoc = dt + '<script>(' + cam + ')()<\/script>' + code.slice(dt.length);
+    box.append(f); document.body.append(box);
+  });
+  const laptops = (out, shots) => {
+    for (const src of shots) {
+      const lap = document.createElement('div'), img = new Image(), base = document.createElement('div');
+      lap.style.cssText = 'margin:14px auto;max-width:520px';
+      img.src = src; img.alt = 'صورة من الموقع';
+      img.style.cssText = 'display:block;width:92%;margin:auto;border:9px solid #1c1f22;border-bottom-width:14px;border-radius:14px 14px 0 0';
+      base.style.cssText = 'height:12px;background:linear-gradient(#d5d8db,#8d9297);border-radius:0 0 14px 14px';
+      lap.append(img, base); out.append(lap);
+    }
+  };
+
   async function pro(q) {
     const id = chatId, stop = current = new AbortController();
     busy = true; setBtn($('send'), 'stop'); msg('');
@@ -1756,7 +1813,7 @@ addEventListener('message', async e => {
       try { const t = await (await post('call404', { messages: [{ role: 'user', content }], image }, stop.signal)).text(); alive(); return t; }
       finally { clearTimeout(timer); }
     };
-    let reply = '';
+    let reply = '', finalCode = '';
     try {
       const old = history.map(m => m.role === 'assistant' && m.content.match(HTML)?.[1]).filter(Boolean).at(-1);
       const current_ = old ? '\nالكود الحالي (عدل عليه):\n```html\n' + old + '\n```' : '';
@@ -1787,8 +1844,16 @@ addEventListener('message', async e => {
         } catch (e) { if (stop.signal.aborted || /429/.test(e.message)) throw e; }
         alive();
       }
+      let brief = q;
+      if (getLv() === 'max' && !old) {
+        step('أجهز الفكرة');
+        try {
+          const better = (await (await post('ai404', { messages: [{ role: 'user', content: 'حوّل هذا الطلب إلى وصف مشروع موقع مفصل (الأقسام، التصميم، المنيو أو المنتجات بالأسعار، طريقة الطلب والتواصل، الموقع). اكتب الوصف فقط: ' + q }] }, stop.signal)).text()).trim();
+          if (better) brief = better;
+        } catch (e) { if (stop.signal.aborted || /429/.test(e.message)) throw e; }
+      }
       step('أبني المشروع');
-      reply = await agents('build', 'الطلب: ' + q + (notes ? '\nأفكار من مواقع مشابهة (خذ الأقسام والميزات فقط، لا تنسخ كود أو نصوص أو شعارات): ' + notes : '') + current_ + '\n' + window.askRule); alive();
+      reply = await agents('build', 'الطلب: ' + brief + (notes ? '\nأفكار من مواقع مشابهة (خذ الأقسام والميزات فقط، لا تنسخ كود أو نصوص أو شعارات): ' + notes : '') + current_ + '\n' + window.askRule); alive();
       const asks = reply.match(/```ask[\s\S]*?```/)?.[0] || '';
       let code = reply.match(HTML)?.[1];
       if (code) {
@@ -1802,12 +1867,25 @@ addEventListener('message', async e => {
           if (fixed) { code = await photos(fixed); r = await tryPage(code); alive(); }
         }
         if (getLv() === 'max') {
-          step('أحسنها مرة ثانية');
-          try {
-            const better = (await ask('راجع هذا الموقع' + (r.shot ? ' مع صورته' : '') + ' وحسّن التصميم والميزات وأصلح الأخطاء، وأعط ملف ```html كامل وخفيف على الجوال. الطلب الأصلي: ' + q + '\n```html\n' + code + '\n```', r.shot || null)).match(HTML)?.[1];
-            if (better && /<\/html>/i.test(better)) { code = await photos(better); r = await tryPage(code); alive(); }
-          } catch (e) { if (stop.signal.aborted || id !== chatId) throw e; msg('ما قدرت أحسنها، هذي النسخة الأولى'); }
+          let next = '';
+          for (let i = 2; i <= ROUNDS; i++) {
+            try {
+              step('جولة التطوير ' + i + ' من ' + ROUNDS);
+              const res = await ask('طور هذا الموقع. تركيز الجولة: ' + FOCUS[i - 2] + (next ? '. وأيضاً: ' + next : '') + '. لا تحذف ميزة موجودة. أعط ملف ```html كامل وخفيف، وبعده كتلة ```next فيها سطر واحد: أهم تحسين ناقص.\nوصف المشروع: ' + brief + '\n```html\n' + code + '\n```');
+              next = res.match(/```next\s*([\s\S]*?)```/)?.[1]?.trim() || '';
+              let better = res.match(HTML)?.[1];
+              if (!better || !/<\/html>/i.test(better) || better.length < code.length * .7) continue;
+              better = await photos(better);
+              const test = await tryPage(better); alive();
+              if (test.errors.length <= r.errors.length) { code = better; r = test; }
+            } catch (e) {
+              if (id !== chatId) throw e;
+              msg('وقفت عند الجولة ' + i + '، هذي أفضل نسخة وصلت لها');
+              break;
+            }
+          }
         }
+        finalCode = code;
         reply = (r.errors.length ? 'خلصت، بس التجربة لقت: ' + r.errors.join(' | ') : r.skipped ? 'خلصت. ما جربته تلقائياً على الجوال عشان ما يعلق.' : 'خلصت وجربته، وما ظهرت أخطاء تشغيل.') + '\n```html\n' + code + '\n```' + (sql ? '\n' + sql : '') + (asks ? '\n' + asks : '');
       }
     } catch (e) {
@@ -1816,6 +1894,7 @@ addEventListener('message', async e => {
     }
     if (id !== chatId) return;
     render(out, reply);
+    if (finalCode && getLv() === 'max') shoot(finalCode).then(shots => { if (id === chatId) laptops(out, shots); });
     history.push({ role: 'user', content: q }, { role: 'assistant', content: reply });
     if (!cur) { cur = { id: Date.now(), title: q.slice(0, 40), turns: [] }; chats.unshift(cur); }
     cur.turns.push([q, reply]);
@@ -1827,7 +1906,7 @@ addEventListener('message', async e => {
     if (busy) return;
     const q = $('text').value.trim(), id = chatId;
     const built = history.some(m => m.role === 'assistant' && /```html/i.test(m.content));
-    if (!pending.length && (BUILD.test(q) || (built && /عدل|غير|ضيف|ضف|صلح|طور|حسن|خل|ما يشتغل|خطأ|خربان/.test(q)))) return pro(q);
+    if (!pending.length && (BUILD.test(q) || (getLv() === 'max' && /(سو|ابي|أبي|ابغى|صمم).{0,30}(محل|مطعم|كوفي|شركة)/.test(q)) || (built && /عدل|غير|ضيف|ضف|صلح|طور|حسن|خل|ما يشتغل|خطأ|خربان/.test(q)))) return pro(q);
     await before();
     const last = history.at(-1);
     if (id !== chatId || busy || last?.role !== 'assistant' || !last.content.includes('PHOTO:')) return;
