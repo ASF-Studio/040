@@ -2594,16 +2594,6 @@ body.dark #panel .view,body.dark #panel .view>div,body.dark #panel pre{backgroun
   const resetPrev = reset;
   reset = () => { const had = $('list').childElementCount; resetPrev(); if (had) greet(); };
 
-  /* إذا خلصت حصة الذكاء الأساسي نحول للاحتياطي */
-  const realFetch = window.fetch.bind(window);
-  window.fetch = async (url, options) => {
-    const res = await realFetch(url, options);
-    if (res.status !== 429 || !/\/functions\/v1\/(call404|ai404|agent404)$/.test(String(url))) return res;
-    try {
-      const backup = await realFetch(URL_DB + '/functions/v1/backup404', options);
-      return backup.ok ? backup : res;
-    } catch { return res; }
-  };
 })();
 </script>
 </body>
