@@ -2431,5 +2431,19 @@ withStyle = messages => {
 })();
 
 </script>
+<style>
+body.dark .att label,body.dark .lv button{background:transparent;color:#ececec;border:0}
+body.dark .att label:hover,body.dark .lv button:hover{background:#383c40}
+body.dark .lv button.on{background:#2e4a3e;color:#fff}
+body.dark .lv button::after{color:#aeb4b8}
+</style>
+<script>
+/* قائمة وحدة تنفتح في كل مرة */
+document.addEventListener('click', e => {
+  const lv = document.querySelector('body > .lv'), att = document.querySelector('body > .att');
+  if (e.target.closest('[aria-label="إرفاق"]') && lv) lv.hidden = true;
+  if (e.target.closest('[aria-label="المستويات"]') && att) att.hidden = true;
+}, true);
+</script>
 </body>
 </html>
