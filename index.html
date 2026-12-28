@@ -2445,5 +2445,51 @@ document.addEventListener('click', e => {
   if (e.target.closest('[aria-label="المستويات"]') && att) att.hidden = true;
 }, true);
 </script>
+<style>
+.ask{max-width:520px;gap:12px}
+.ask fieldset{min-width:0;padding:12px 16px}
+.ask legend{float:right;width:100%;padding:0 0 8px;font-weight:700}
+.ask legend+*{clear:both}
+.ask label{padding:8px 0}
+.ask .go{align-self:flex-start;min-width:140px}
+#list .m.me{margin-top:18px}
+#chats .day{color:#8fbfaa;font-size:12px;padding:12px 8px 4px;flex-shrink:0}
+</style>
+<script>
+/* الأسئلة وقت الشغل بس + ترتيب المحادثات */
+(() => {
+  askRule = 'لا تضف أي أسئلة اختيارات للتحية أو السوالف أو الأسئلة العادية. فقط إذا سلّمت موقع أو تطبيق أو لعبة لأول مرة، تقدر تضيف في آخر الرد كتلة واحدة بهالشكل: ```ask\n[{"q":"السؤال","o":["خيار","خيار"]}]\n``` فيها سؤالين بالكثير.';
+  const WORK = /(سو|صمم|ابني|برمج|ابي|أبي|ابغى|أبغى).{0,30}(موقع|متجر|تطبيق|لعب|صفحة|صفحه|تصميم|منيو|نظام)/;
+  const renderPrev = render;
+  render = (out, reply, done = true, wantsPdf = false) => {
+    let q = out.parentElement.previousElementSibling;
+    if (!q || !WORK.test(q.textContent)) reply = reply.replace(/```ask[\s\S]*?(```|$)/g, '').trim();
+    renderPrev(out, reply, done, wantsPdf);
+  };
+  /* أي رسالة جديدة تخفي الأسئلة القديمة */
+  const addPrev = add;
+  add = (who, text, images) => {
+    if (who === 'me') $('list').querySelectorAll('.ask').forEach(x => x.remove());
+    return addPrev(who, text, images);
+  };
+  /* المحادثات حسب اليوم */
+  const paintPrev = paintChats;
+  paintChats = () => {
+    paintPrev();
+    const sorted = [...chats].sort((a, b) => !!b.pin - !!a.pin);
+    const today = new Date().setHours(0, 0, 0, 0);
+    let last = '';
+    [...$('chats').querySelectorAll('.chat')].forEach((row, i) => {
+      const c = sorted[i];
+      const name = c.pin ? 'المثبتة' : c.id >= today ? 'اليوم' : c.id >= today - 864e5 ? 'أمس' : 'أقدم';
+      if (name === last) return;
+      const d = document.createElement('div');
+      d.className = 'day'; d.textContent = last = name;
+      row.before(d);
+    });
+  };
+  if (uid) paintChats();
+})();
+</script>
 </body>
 </html>
