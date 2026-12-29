@@ -32,7 +32,7 @@
   </div>
   <div class="vc" id="vcCall" hidden dir="rtl" role="dialog" aria-label="مكالمة">
     <canvas></canvas>
-    <div class="top"><b id="vcName"></b> <small>(نسخة 6)</small><div id="vcState" role="status"></div></div>
+    <div class="top"><b id="vcName"></b><div id="vcState" role="status"></div></div>
     <div class="foot"><p id="vcText"></p><div class="row">
       <button class="btn" id="vcMute">كتم المايك</button><button class="btn end" id="vcEnd">إنهاء</button>
     </div></div>
@@ -71,8 +71,14 @@
     files[r.bg] ||= get(r.bg);
   }
 
+  // ما فيه خطوة تعلق للأبد: بعد المهلة يطلع وش اللي وقف
+  const within = (promise, ms, what) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(what)), ms);
+    Promise.resolve(promise).then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+
   async function request(body, signal) {
-    const { data: { session } } = await db.auth.getSession();
+    const { data: { session } } = await within(db.auth.getSession(), 6000, 'تسجيل الدخول علق، حدّث الصفحة');
     let res;
     try {
       res = await fetch(`${URL_DB}/functions/v1/voice404`, {
@@ -139,7 +145,6 @@
     });
     try {
       // الاتصال يجهز وقت الرنين، عشان يرد على طول
-      state('أتصل بـ Gemini…');
       await Promise.all([connect(c), Promise.race([face, sleep(8000)])]);
     } catch (e) {
       c.stopRing();
@@ -181,16 +186,18 @@
   const isTalking = c => c.audio.currentTime < c.at;
 
   async function connect(c) {
-    let problem;
-    for (const model of [0, 1]) {
-      const res = await request({ robot: c.robot.id, model }, c.abort.signal);
-      const { token, setup, error } = await res.json();
+    const problems = [];
+    for (const model of [0, 1, 2]) {
+      state('1/2 أجيب مفتاح المكالمة…');
+      const res = await within(request({ robot: c.robot.id, model, handle: c.handle }, c.abort.signal), 15000, 'دالة voice404 ما ردت خلال 15 ثانية، شيّك على Logs حقتها');
+      const { token, setup, error } = await within(res.json(), 5000, 'رد voice404 ما اكتمل');
       if (!token) throw new Error(error || 'حدّث دالة voice404 في Supabase');
       if (c !== call) return;
+      state('2/2 أتصل بـ Gemini…');
       try { return await dial(c, token, setup); }
-      catch (e) { problem = e; console.error(setup.model, e.message); }
+      catch (e) { problems.push(setup.model.replace('models/', '') + ': ' + e.message); console.error(e); }
     }
-    throw problem;
+    throw new Error(problems.join(' | '));
   }
 
   function dial(c, token, setup) {
@@ -198,17 +205,23 @@
       const ws = c.ws = new WebSocket(WS + encodeURIComponent(token));
       ws.binaryType = 'arraybuffer';
       let ready = false;
-      const timer = setTimeout(() => ws.close(), 8000);
+      const timer = setTimeout(() => { reject(new Error('Gemini ما رد خلال 8 ثواني (' + setup.model + ')')); ws.close(); }, 8000);
       ws.onopen = () => ws.send(JSON.stringify({ setup }));
       ws.onmessage = e => {
         const message = JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data));
-        if (message.setupComplete) { ready = true; clearTimeout(timer); resolve(); }
+        if (message.sessionResumptionUpdate?.resumable) c.handle = message.sessionResumptionUpdate.newHandle;
+        if (message.setupComplete) { c.openedAt = Date.now(); ready = true; clearTimeout(timer); resolve(); }
         if (c === call && message.serverContent) receive(c, message.serverContent);
       };
       ws.onclose = e => {
         clearTimeout(timer);
         if (!ready) return reject(new Error('Gemini قفل الاتصال ' + e.code + ' ' + e.reason));
-        if (c === call && c.ws === ws) { state('انتهت المكالمة'); el('vcText').textContent = e.reason || 'اضغط إنهاء واتصل مرة ثانية'; }
+        if (c !== call || c.ws !== ws) return;
+        const ended = text => { state('انتهت المكالمة'); el('vcText').textContent = text || 'اضغط إنهاء واتصل مرة ثانية'; };
+        // انقطع بعد ما كان شغال: نرجع نتصل لحالنا
+        if (Date.now() - c.openedAt < 5000) return ended(e.reason);
+        state('أعيد الاتصال…');
+        connect(c).catch(problem => { if (c === call) ended(problem.message); });
       };
     });
   }
