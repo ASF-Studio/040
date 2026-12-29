@@ -2,7 +2,7 @@
 (() => {
   // لإضافة روبوت: سطر هنا + سطر بنفس المفتاح في voice404
   const ROBOTS = [
-    { id: 'osama', name: 'أسامة', logo: 'ASF', model: 'man.glb', face: 'man-face.jpg', bg: 'man-bg.jpg' },
+    { id: 'osama', name: 'أسامة', logo: 'ASF', model: 'man.glb', face: 'man-face.jpg', bg: 'room.hdr', turn: 1.95 },
   ];
   const CDN = 'https://cdn.jsdelivr.net/npm/three@0.170.0';
 
@@ -46,7 +46,7 @@
   open.id = 'vcBtn'; open.className = 'sq'; open.ariaLabel = open.title = 'مكالمة';
   open.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M6.6 10.8a15 15 0 006.6 6.6l2.2-2.2c.3-.3.7-.4 1.1-.2 1.2.4 2.4.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.7 21 3 13.3 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.2.2 2.4.6 3.6.1.4 0 .8-.2 1z"/></svg>';
   document.querySelector('main header, header').append(open);
-  open.onclick = () => { window.hush?.(); pick.hidden = false; };
+  open.onclick = () => { window.hush?.(); pick.hidden = false; ROBOTS.forEach(preload); }; // يبدأ التحميل قبل ما تختار
   pick.querySelector('[data-x]').onclick = () => pick.hidden = true;
 
   for (const r of ROBOTS) {
@@ -57,6 +57,44 @@
   }
 
   let call = null; // كل ما يخص المكالمة الحالية
+  const files = {}, greetings = {};
+  let modules = null;
+
+  // يحمل المكتبة والمجسم والخلفية والترحيب مرة وحدة
+  function preload(r) {
+    modules ||= Promise.all(['/+esm', '/examples/jsm/loaders/GLTFLoader.js/+esm', '/examples/jsm/geometries/DecalGeometry.js/+esm', '/examples/jsm/loaders/RGBELoader.js/+esm']
+      .map(path => import(CDN + path))).catch(e => { modules = null; throw e; });
+    modules.catch(() => {});
+    const get = url => fetch(url).then(res => res.ok ? res.blob() : null).then(b => b && URL.createObjectURL(b)).catch(() => null);
+    files[r.model] ||= get(r.model).then(u => u || get(r.model.replace('.glb', ' (1).glb'))); // يقبل الاسم مع (1)
+    files[r.bg] ||= get(r.bg);
+    greetings[r.id] ||= request({ robot: r.id, greet: true }, AbortSignal.timeout(20000))
+      .then(res => res.text()).then(t => t.trim().split('\n').map(JSON.parse))
+      .catch(() => { delete greetings[r.id]; return null; });
+  }
+
+  async function request(body, signal) {
+    const { data: { session } } = await db.auth.getSession();
+    const res = await fetch(`${URL_DB}/functions/v1/voice404`, {
+      method: 'POST', signal,
+      headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'ما قدرت أرد');
+    return res;
+  }
+
+  // نغمة الانتظار: ترن لين يرد
+  function ring(audio) {
+    const out = audio.createGain(); out.gain.value = .12; out.connect(audio.destination);
+    const beep = () => {
+      const o = audio.createOscillator(); o.frequency.value = 425; o.connect(out);
+      o.start(); o.stop(audio.currentTime + 1);
+    };
+    beep();
+    const timer = setInterval(beep, 2500);
+    return () => { clearInterval(timer); out.disconnect(); };
+  }
 
   async function start(robot) {
     pick.hidden = true; screen.hidden = false;
@@ -66,21 +104,30 @@
     const audio = new (window.AudioContext || window.webkitAudioContext)();
     audio.resume();
     const c = call = { robot, audio, history: [], mood: 'neutral', busy: true, muted: false, level: 0, abort: new AbortController() };
-    state('أتصل…');
+    preload(robot);
+    c.stopRing = ring(audio);
+    const rang = new Promise(done => setTimeout(done, 1200)); // رنة وحدة على الأقل
+    state('يرن…');
     try {
       c.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    } catch { if (c === call) state('اسمح بالمايك ثم أعد المكالمة'); return; }
+    } catch { c.stopRing(); if (c === call) state('اسمح بالمايك ثم أعد المكالمة'); return; }
     if (c !== call) return c.stream.getTracks().forEach(t => t.stop());
     try { await avatar(c); }
     catch (e) { console.error('avatar', e); el('vcText').textContent = 'ما تحمل الوجه، المكالمة شغالة بالصوت'; }
+    const greeting = await Promise.race([greetings[robot.id], new Promise(done => setTimeout(done, 4000, null))]);
+    await rang;
+    c.stopRing();
     if (c !== call) return;
     listen(c);
+    if (greeting) await play(c, greeting); // يرد ويرحب على طول
+    if (c !== call) return;
     c.busy = false; state('أسمعك…');
   }
 
   function end() {
     const c = call; call = null; screen.hidden = true;
     if (!c) return;
+    c.stopRing?.();
     c.abort.abort();
     c.stream?.getTracks().forEach(t => t.stop());
     cancelAnimationFrame(c.frame);
@@ -93,7 +140,7 @@
     call.muted = !call.muted;
     el('vcMute').textContent = call.muted ? 'تشغيل المايك' : 'كتم المايك';
   };
-  canvas.onclick = () => call?.source?.stop(); // لمس الوجه يقاطع الكلام
+  canvas.onclick = () => call?.interrupt?.(); // لمس الوجه يقاطع الكلام
   const state = t => el('vcState').textContent = t;
 
   /* ---------- المايك: يعرف متى تبدأ ومتى تسكت ---------- */
@@ -115,7 +162,7 @@
       }
       chunks.push(data);
       quiet = voice ? 0 : quiet + step;
-      if (quiet > 0.9 || chunks.length * step > 15) {
+      if (quiet > 0.6 || chunks.length * step > 15) {
         const clip = wav(chunks, c.audio.sampleRate);
         talking = false; chunks = []; before = []; loud = 0;
         answer(c, clip);
@@ -149,42 +196,63 @@
   async function answer(c, clip) {
     c.busy = true; state('يفكر…');
     try {
-      const { data: { session } } = await db.auth.getSession();
-      const res = await fetch(`${URL_DB}/functions/v1/voice404`, {
-        method: 'POST', signal: AbortSignal.any ? AbortSignal.any([c.abort.signal, AbortSignal.timeout(45000)]) : c.abort.signal,
-        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ robot: c.robot.id, audio: clip, history: c.history }),
-      });
-      const out = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(out.error || 'ما قدرت أرد');
-      if (c !== call) return;
-      if (out.heard) {
-        c.history = [...c.history, { role: 'user', text: out.heard }, { role: 'model', text: out.reply }].slice(-10);
-        c.mood = out.mood;
-        el('vcText').textContent = out.reply;
-        if (out.audio) { state('يتكلم…'); await speak(c, out.audio); }
-      }
+      const signal = AbortSignal.any ? AbortSignal.any([c.abort.signal, AbortSignal.timeout(45000)]) : c.abort.signal;
+      const res = await request({ robot: c.robot.id, audio: clip, history: c.history }, signal);
+      await play(c, lines(res));
     } catch (e) {
       if (c === call) el('vcText').textContent = e.message;
     }
     if (c === call) { c.busy = false; state('أسمعك…'); }
   }
 
-  async function speak(c, b64) {
+  // يقرأ الرد سطر سطر أول ما يوصل
+  async function* lines(res) {
+    const reader = res.body.getReader(), decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      const parts = (buffer + decoder.decode(value, { stream: true })).split('\n');
+      buffer = parts.pop();
+      for (const line of parts) if (line) yield JSON.parse(line);
+    }
+  }
+
+  // يشغل أجزاء الصوت (PCM 24kHz) أول بأول
+  async function play(c, items) {
     await c.audio.resume();
-    const bytes = Uint8Array.from(atob(b64), x => x.charCodeAt(0));
-    const buffer = await c.audio.decodeAudioData(bytes.buffer);
-    if (c !== call) return;
-    const source = c.source = c.audio.createBufferSource(), meter = c.audio.createAnalyser();
-    meter.fftSize = 512; source.buffer = buffer;
-    source.connect(meter); meter.connect(c.audio.destination);
+    const meter = c.audio.createAnalyser(), playing = [];
+    meter.fftSize = 512; meter.connect(c.audio.destination);
     const samples = new Float32Array(meter.fftSize);
-    c.measure = () => {
-      meter.getFloatTimeDomainData(samples);
-      return Math.min(1, Math.sqrt(samples.reduce((s, v) => s + v * v, 0) / samples.length) * 6);
-    };
-    await new Promise(done => { source.onended = done; source.start(); });
-    c.measure = null; c.source = null;
+    let at = 0, odd = [], stopped = false;
+    c.interrupt = () => { stopped = true; playing.forEach(x => x.stop()); };
+    for await (const item of items) {
+      if (c !== call) return;
+      if (item.reply) {
+        c.mood = item.mood || 'happy';
+        el('vcText').textContent = item.reply;
+        if (item.heard) c.history = [...c.history, { role: 'user', text: item.heard }, { role: 'model', text: item.reply }].slice(-10);
+      }
+      if (!item.audio || stopped) continue;
+      const bytes = [...odd, ...Uint8Array.from(atob(item.audio), x => x.charCodeAt(0))];
+      odd = bytes.length % 2 ? [bytes.pop()] : [];
+      if (!bytes.length) continue;
+      const pcm = new Int16Array(new Uint8Array(bytes).buffer);
+      const buffer = c.audio.createBuffer(1, pcm.length, 24000), channel = buffer.getChannelData(0);
+      for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768;
+      const source = c.audio.createBufferSource();
+      source.buffer = buffer; source.connect(meter);
+      at = Math.max(at, c.audio.currentTime + .08);
+      source.start(at); at += buffer.duration;
+      playing.push(source);
+      state('يتكلم…');
+      c.measure = () => {
+        meter.getFloatTimeDomainData(samples);
+        return Math.min(1, Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length) * 6);
+      };
+    }
+    while (!stopped && c === call && c.audio.currentTime < at) await new Promise(done => setTimeout(done, 80));
+    c.measure = null; c.interrupt = null;
   }
 
   /* ---------- الوجه ---------- */
@@ -197,14 +265,10 @@
   };
 
   async function avatar(c) {
-    const [THREE, { GLTFLoader }, { RoomEnvironment }, { DecalGeometry }] = await Promise.all([
-      import(CDN + '/+esm'),
-      import(CDN + '/examples/jsm/loaders/GLTFLoader.js/+esm'),
-      import(CDN + '/examples/jsm/environments/RoomEnvironment.js/+esm'),
-      import(CDN + '/examples/jsm/geometries/DecalGeometry.js/+esm'),
-    ]);
-    const loader = new GLTFLoader(); // يقبل الاسم حتى لو انضاف له (1) وقت التنزيل
-    const gltf = await loader.loadAsync(c.robot.model).catch(() => loader.loadAsync(c.robot.model.replace('.glb', ' (1).glb')));
+    const [THREE, { GLTFLoader }, { DecalGeometry }, { RGBELoader }] = await modules;
+    const model = await files[c.robot.model];
+    if (!model) { delete files[c.robot.model]; throw new Error('model'); }
+    const gltf = await new GLTFLoader().loadAsync(model);
     if (c !== call) return;
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -212,14 +276,22 @@
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(26, 1, .05, 50);
     const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
     scene.environmentIntensity = .55;
     const sun = new THREE.DirectionalLight(0xfff1e0, 1.6); sun.position.set(1, 2, 2); scene.add(sun);
     const rim = new THREE.DirectionalLight(0x9ec5ff, 1.2); rim.position.set(-2, 2, -1); scene.add(rim);
     scene.add(gltf.scene);
 
-    const bg = await new THREE.TextureLoader().loadAsync(c.robot.bg).catch(() => new THREE.CanvasTexture(room()));
-    bg.colorSpace = THREE.SRGBColorSpace; scene.background = bg;
+    // خلفية غرفة حقيقية مصورة 360 درجة، وتنور الوجه بإضاءتها
+    let bg = await new RGBELoader().loadAsync(await files[c.robot.bg]).catch(() => null);
+    if (bg) {
+      bg.mapping = THREE.EquirectangularReflectionMapping;
+      scene.environment = pmrem.fromEquirectangular(bg).texture;
+      scene.environmentIntensity = .65;
+      scene.backgroundBlurriness = .025; // تمويه خفيف مثل كاميرا الجوال
+      scene.backgroundIntensity = .5;
+      sun.intensity = .8;
+    } else { bg = new THREE.CanvasTexture(room()); bg.colorSpace = THREE.SRGBColorSpace; }
+    scene.background = bg;
 
     const faces = [], bones = {};
     gltf.scene.traverse(o => {
@@ -241,25 +313,8 @@
     const head = bones.Head.getWorldPosition(new THREE.Vector3());
     const rest = bones.Head.rotation.clone();
 
-    // شعار على صدر القميص، يلتصق بالقماش
     const shirt = gltf.scene.getObjectByName('outfit_top');
-    if (shirt && c.robot.logo) {
-      shirt.material.map = null; shirt.material.color.set('#18211e'); shirt.material.needsUpdate = true; // قميص غامق سادة
-      const at = new THREE.Vector3(head.x, head.y - .27, head.z + 1);
-      const hit = new THREE.Raycaster(at, new THREE.Vector3(0, 0, -1)).intersectObject(shirt, true)[0];
-      if (hit) {
-        const k = document.createElement('canvas'); k.width = 512; k.height = 256;
-        const g = k.getContext('2d');
-        g.font = '900 190px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.lineWidth = 14; g.strokeStyle = '#0b100e'; g.strokeText(c.robot.logo, 256, 134);
-        g.fillStyle = '#2ee59d'; g.fillText(c.robot.logo, 256, 134);
-        const map = new THREE.CanvasTexture(k); map.colorSpace = THREE.SRGBColorSpace;
-        const mesh = new THREE.Mesh(
-          new DecalGeometry(hit.object, hit.point, new THREE.Euler(), new THREE.Vector3(.17, .085, .12)),
-          new THREE.MeshStandardMaterial({ map, transparent: true, roughness: .8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
-        scene.add(mesh);
-      }
-    }
+    if (shirt) thobe(THREE, DecalGeometry, scene, gltf.scene, shirt, head, c.robot.logo);
 
     const current = {};
     const set = (name, goal, speed) => {
@@ -278,10 +333,6 @@
         const dist = w / h < .8 ? 1.75 : 1.5;
         camera.position.set(head.x, head.y - .02, head.z + dist);
         camera.lookAt(head.x, head.y - .11, head.z);
-        // الخلفية تغطي الشاشة بدون تمطيط
-        const ratio = (bg.image.width / bg.image.height) / (w / h);
-        bg.repeat.set(Math.min(1, 1 / ratio), Math.min(1, ratio));
-        bg.offset.set((1 - bg.repeat.x) / 2, (1 - bg.repeat.y) / 2);
       }
       const k = 1 - Math.exp(-dt * 8);
       for (const n of names) set(n, MOODS[c.mood]?.[n] || 0, k);
@@ -302,6 +353,10 @@
       bones.Head.rotation.x = rest.x + Math.sin(t * .9) * .012 + c.level * .04;
       bones.Head.rotation.y = rest.y + Math.sin(t * .55) * .035;
       bones.Head.rotation.z = rest.z + Math.sin(t * .4) * .015;
+      const dist = camera.aspect < .8 ? 1.75 : 1.5, angle = Math.sin(t * .23) * .045;
+      camera.position.set(head.x + Math.sin(angle) * dist, head.y - .02, head.z + Math.cos(angle) * dist);
+      camera.lookAt(head.x, head.y - .11, head.z);
+      scene.backgroundRotation.y = c.robot.turn || 0;
       renderer.render(scene, camera);
     };
     c.dispose = () => {
@@ -309,6 +364,68 @@
       bg.dispose(); pmrem.dispose(); renderer.dispose();
     };
     c.frame = requestAnimationFrame(draw);
+  }
+
+  // يحول القميص لثوب أبيض: ياقة، وأزرار، وشعار صغير على الصدر
+  function thobe(THREE, DecalGeometry, scene, root, shirt, head, logo) {
+    const m = shirt.material;
+    m.map = null; m.color.set('#e9e7e1'); m.roughness = .85; m.metalness = 0; m.needsUpdate = true;
+    const ray = new THREE.Raycaster(), v = (x, y, z) => new THREE.Vector3(x, y, z);
+    const front = (x, y, what) => { ray.set(v(x, y, head.z + 1), v(0, 0, -1)); return ray.intersectObjects(what, true)[0]; };
+    // أسفل فتحة الرقبة: أول ارتفاع نلقى فيه القماش بالنص
+    let low = head.y - .08;
+    while (low > head.y - .4 && front(head.x, low, [root])?.object !== shirt) low -= .005;
+    const top = new THREE.Box3().setFromObject(shirt, true).max.y + .012;
+
+    // ياقة مقفلة تلف على الرقبة وتغطي الفتحة
+    const around = 96, down = 24, points = [], index = [], cz = head.z - .01;
+    for (let j = 0; j <= down; j++) for (let i = 0; i <= around; i++) {
+      const a = i / around * Math.PI * 2, f = Math.max(0, Math.cos(a)) ** 3;
+      const bottom = top - .035 - Math.max(0, top - .035 - (low - .03)) * f;
+      const y = top + (bottom - top) * j / down, dir = v(Math.sin(a), 0, Math.cos(a));
+      ray.set(v(head.x, y, cz).addScaledVector(dir, .4), dir.clone().negate());
+      const hit = ray.intersectObject(root, true).find(h => Math.hypot(h.point.x - head.x, h.point.z - cz) < .14);
+      const r = (hit ? Math.hypot(hit.point.x - head.x, hit.point.z - cz) : .065) + .0075;
+      points.push(head.x + dir.x * r, y, cz + dir.z * r);
+    }
+    for (let j = 0; j < down; j++) for (let i = 0; i < around; i++) {
+      const a = j * (around + 1) + i, b = a + around + 1;
+      index.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3)); g.setIndex(index); g.computeVertexNormals();
+    const cloth = new THREE.MeshStandardMaterial({ color: m.color, roughness: .85, side: THREE.DoubleSide });
+    scene.add(new THREE.Mesh(g, cloth));
+
+    const seam = new THREE.MeshStandardMaterial({ color: '#b9b6ae', roughness: .6 });
+    const edge = []; for (let i = 0; i < around; i++) edge.push(v(...points.slice(i * 3, i * 3 + 3)));
+    scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge, true), 128, .0025, 8, true), seam));
+
+    // الجيب المركزي بالأزرار
+    scene.updateMatrixWorld(true);
+    const all = scene.children.filter(o => o.isMesh || o === root), line = [];
+    for (let y = top - .05; y > low - .17; y -= .012) {
+      const hit = front(head.x, y, all);
+      if (hit) line.push(v(head.x, y, hit.point.z + .0015));
+    }
+    if (line.length > 2) {
+      scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line), 64, .0012, 6), seam));
+      for (let i = 2; i < line.length; i += 4) {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(.0048, 16, 12), seam);
+        b.position.copy(line[i]); b.position.z += .001; b.scale.z = .5; scene.add(b);
+      }
+    }
+
+    const hit = logo && front(head.x + .085, head.y - .27, [shirt]);
+    if (!hit) return;
+    const k = document.createElement('canvas'); k.width = 512; k.height = 256;
+    const t = k.getContext('2d');
+    t.font = '900 190px Arial, sans-serif'; t.textAlign = 'center'; t.textBaseline = 'middle';
+    t.fillStyle = '#0d6b47'; t.fillText(logo, 256, 134);
+    const map = new THREE.CanvasTexture(k); map.colorSpace = THREE.SRGBColorSpace;
+    scene.add(new THREE.Mesh(
+      new DecalGeometry(hit.object, hit.point, new THREE.Euler(), v(.075, .0375, .1)),
+      new THREE.MeshStandardMaterial({ map, transparent: true, roughness: .8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })));
   }
 
   // خلفية احتياطية: مكتب بإضاءة دافية ومموهة (ضع man-bg.jpg لصورة حقيقية)
