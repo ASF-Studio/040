@@ -203,7 +203,8 @@
       import(CDN + '/examples/jsm/environments/RoomEnvironment.js/+esm'),
       import(CDN + '/examples/jsm/geometries/DecalGeometry.js/+esm'),
     ]);
-    const gltf = await new GLTFLoader().loadAsync(c.robot.model);
+    const loader = new GLTFLoader(); // يقبل الاسم حتى لو انضاف له (1) وقت التنزيل
+    const gltf = await loader.loadAsync(c.robot.model).catch(() => loader.loadAsync(c.robot.model.replace('.glb', ' (1).glb')));
     if (c !== call) return;
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
