@@ -57,7 +57,7 @@
   }
 
   let call = null; // كل ما يخص المكالمة الحالية
-  const files = {}, greetings = {};
+  const files = {};
   let modules = null;
 
   // يحمل المكتبة والمجسم والخلفية والترحيب مرة وحدة
@@ -68,9 +68,6 @@
     const get = url => fetch(url).then(res => res.ok ? res.blob() : null).then(b => b && URL.createObjectURL(b)).catch(() => null);
     files[r.model] ||= get(r.model).then(u => u || get(r.model.replace('.glb', ' (1).glb'))); // يقبل الاسم مع (1)
     files[r.bg] ||= get(r.bg);
-    greetings[r.id] ||= request({ robot: r.id, greet: true }, AbortSignal.timeout(20000))
-      .then(res => res.text()).then(t => t.trim().split('\n').map(JSON.parse))
-      .catch(e => { delete greetings[r.id]; return [{ error: e.message }]; });
   }
 
   async function request(body, signal) {
@@ -93,6 +90,18 @@
     return res;
   }
 
+  const sleep = ms => new Promise(done => setTimeout(done, ms));
+  // بعض الجوالات توقف الصوت ولا ترد على resume، فما ننتظرها للأبد: نطلب لمسة
+  async function wake(c) {
+    let asked = false;
+    while (c === call && c.audio.state !== 'running') {
+      await Promise.race([c.audio.resume().catch(() => {}), sleep(700)]);
+      if (c.audio.state === 'running') break;
+      asked = true; state('المس الشاشة عشان يشتغل الصوت');
+    }
+  }
+  screen.addEventListener('pointerdown', () => call?.audio.resume().catch(() => {}));
+
   // نغمة الانتظار: ترن لين يرد
   function ring(audio) {
     const out = audio.createGain(); out.gain.value = .12; out.connect(audio.destination);
@@ -112,26 +121,30 @@
     // لازم ينشأ مع ضغطة المستخدم عشان يشتغل الصوت في آيفون
     const audio = new (window.AudioContext || window.webkitAudioContext)();
     audio.resume();
-    const c = call = { robot, audio, history: [], mood: 'neutral', busy: true, muted: false, level: 0, abort: new AbortController() };
+    const c = call = { robot, audio, mood: 'happy', muted: false, level: 0, at: 0, playing: [], caption: '', abort: new AbortController() };
     preload(robot);
     c.stopRing = ring(audio);
-    const rang = new Promise(done => setTimeout(done, 1200)); // رنة وحدة على الأقل
     state('يرن…');
     try {
-      c.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      c.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch { c.stopRing(); if (c === call) state('اسمح بالمايك ثم أعد المكالمة'); return; }
     if (c !== call) return c.stream.getTracks().forEach(t => t.stop());
-    audio.resume(); // بعض الجوالات توقف الصوت بعد طلب المايك
-    try { await avatar(c); }
-    catch (e) { console.error('avatar', e); el('vcText').textContent = 'ما تحمل الوجه، المكالمة شغالة بالصوت'; }
-    const greeting = await Promise.race([greetings[robot.id], new Promise(done => setTimeout(done, 4000, null))]);
-    await rang;
+    audio.resume().catch(() => {});
+    const face = avatar(c).catch(e => { console.error('avatar', e); });
+    try {
+      // الاتصال يجهز وقت الرنين، عشان يرد على طول
+      await Promise.all([connect(c), Promise.race([face, sleep(8000)])]);
+    } catch (e) {
+      c.stopRing();
+      if (c === call) { state('ما قدرت أتصل'); el('vcText').textContent = e.message; }
+      return;
+    }
     c.stopRing();
     if (c !== call) return;
-    listen(c);
-    if (greeting) await play(c, greeting); // يرد ويرحب على طول
+    await wake(c);
     if (c !== call) return;
-    c.busy = false; state('أسمعك…');
+    listen(c);
+    send(c, { realtimeInput: { text: 'المستخدم اتصل عليك الحين، رد عليه بترحيب قصير وعرف باسمك.' } });
   }
 
   function end() {
@@ -139,6 +152,7 @@
     if (!c) return;
     c.stopRing?.();
     c.abort.abort();
+    c.ws?.close();
     c.stream?.getTracks().forEach(t => t.stop());
     cancelAnimationFrame(c.frame);
     c.dispose?.();
@@ -150,120 +164,114 @@
     call.muted = !call.muted;
     el('vcMute').textContent = call.muted ? 'تشغيل المايك' : 'كتم المايك';
   };
-  canvas.onclick = () => call?.interrupt?.(); // لمس الوجه يقاطع الكلام
+  canvas.onclick = () => { if (call && isTalking(call)) { call.skip = true; hushRobot(call); } }; // لمس الوجه يقاطع الكلام
   const state = t => el('vcState').textContent = t;
 
-  /* ---------- المايك: يعرف متى تبدأ ومتى تسكت ---------- */
-  function listen(c) {
-    const src = c.audio.createMediaStreamSource(c.stream), node = c.audio.createScriptProcessor(2048, 1, 1);
-    const step = 2048 / c.audio.sampleRate;
-    let chunks = [], before = [], talking = false, quiet = 0, loud = 0, floor = 0.004;
-    node.onaudioprocess = e => {
+  /* ---------- الاتصال المباشر بـ Gemini Live ---------- */
+  const WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
+  const send = (c, message) => { if (c.ws?.readyState === 1) c.ws.send(JSON.stringify(message)); };
+  const isTalking = c => c.audio.currentTime < c.at;
+
+  async function connect(c) {
+    let problem;
+    for (const model of [0, 1]) {
+      const res = await request({ robot: c.robot.id, model }, c.abort.signal);
+      const { token, setup, error } = await res.json();
+      if (!token) throw new Error(error || 'حدّث دالة voice404 في Supabase');
       if (c !== call) return;
-      if (c.busy || c.muted) { chunks = []; before = []; talking = false; loud = 0; return; }
-      const data = new Float32Array(e.inputBuffer.getChannelData(0));
-      const rms = Math.sqrt(data.reduce((s, v) => s + v * v, 0) / data.length);
-      const voice = rms > Math.max(0.01, floor * 2.5);
-      if (!talking) {
-        before.push(data); if (before.length > 6) before.shift();
-        if (voice) loud++; else { loud = 0; floor = floor * 0.95 + rms * 0.05; }
-        if (loud >= 3) { talking = true; chunks = [...before]; quiet = 0; state('أسمع صوتك…'); }
-        return;
+      try { return await dial(c, token, setup); }
+      catch (e) { problem = e; console.error(setup.model, e.message); }
+    }
+    throw problem;
+  }
+
+  function dial(c, token, setup) {
+    return new Promise((resolve, reject) => {
+      const ws = c.ws = new WebSocket(WS + encodeURIComponent(token));
+      ws.binaryType = 'arraybuffer';
+      let ready = false;
+      const timer = setTimeout(() => ws.close(), 8000);
+      ws.onopen = () => ws.send(JSON.stringify({ setup }));
+      ws.onmessage = e => {
+        const message = JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data));
+        if (message.setupComplete) { ready = true; clearTimeout(timer); resolve(); }
+        if (c === call && message.serverContent) receive(c, message.serverContent);
+      };
+      ws.onclose = e => {
+        clearTimeout(timer);
+        if (!ready) return reject(new Error('Gemini قفل الاتصال ' + e.code + ' ' + e.reason));
+        if (c === call && c.ws === ws) { state('انتهت المكالمة'); el('vcText').textContent = e.reason || 'اضغط إنهاء واتصل مرة ثانية'; }
+      };
+    });
+  }
+
+  function receive(c, content) {
+    if (content.interrupted) hushRobot(c);
+    for (const part of content.modelTurn?.parts || []) {
+      if (part.inlineData && !c.skip) enqueue(c, part.inlineData.data);
+    }
+    const text = content.outputTranscription?.text;
+    if (text) {
+      if (c.fresh) { c.caption = ''; c.fresh = false; }
+      el('vcText').textContent = c.caption += text;
+      c.mood = /آسف|أسف|للأسف|الله يعين/.test(c.caption) ? 'sad' : /ما شاء الله|معقولة|جد؟|والله؟/.test(c.caption) ? 'surprised' : 'happy';
+    }
+    if (content.turnComplete || content.interrupted) { c.skip = false; c.fresh = true; }
+  }
+
+  // يشغل صوت PCM 24kHz أول ما يوصل
+  function enqueue(c, b64) {
+    if (!c.meter) {
+      c.meter = c.audio.createAnalyser(); c.meter.fftSize = 512; c.meter.connect(c.audio.destination);
+    }
+    const bytes = Uint8Array.from(atob(b64), x => x.charCodeAt(0));
+    const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+    if (!pcm.length) return;
+    const buffer = c.audio.createBuffer(1, pcm.length, 24000), channel = buffer.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768;
+    const source = c.audio.createBufferSource();
+    source.buffer = buffer; source.connect(c.meter);
+    c.at = Math.max(c.at, c.audio.currentTime + .04);
+    source.start(c.at); c.at += buffer.duration;
+    c.playing.push(source);
+    source.onended = () => c.playing.splice(c.playing.indexOf(source), 1);
+    const samples = new Float32Array(c.meter.fftSize);
+    c.measure = () => {
+      if (!isTalking(c)) return 0;
+      c.meter.getFloatTimeDomainData(samples);
+      return Math.min(1, Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length) * 6);
+    };
+  }
+
+  function hushRobot(c) {
+    [...c.playing].forEach(x => x.stop());
+    c.playing = []; c.at = 0;
+  }
+
+  /* ---------- المايك: يرسل صوتك أول بأول ---------- */
+  function listen(c) {
+    const src = c.audio.createMediaStreamSource(c.stream), node = c.audio.createScriptProcessor(1024, 1, 1);
+    const ratio = c.audio.sampleRate / 16000;
+    let shown = '', heardAt = 0;
+    node.onaudioprocess = e => {
+      if (c !== call || c.ws?.readyState !== 1) return;
+      const data = e.inputBuffer.getChannelData(0), talking = isTalking(c);
+      const silent = c.muted || talking; // وهو يتكلم نرسل سكوت، عشان ما يسمع نفسه
+      const pcm = new Int16Array(Math.floor(data.length / ratio));
+      let energy = 0;
+      for (let i = 0; i < pcm.length; i++) {
+        const from = Math.floor(i * ratio), to = Math.floor((i + 1) * ratio);
+        let sum = 0; for (let j = from; j < to; j++) sum += data[j];
+        const v = silent ? 0 : Math.max(-1, Math.min(1, sum / (to - from)));
+        energy += v * v; pcm[i] = v * 32767;
       }
-      chunks.push(data);
-      quiet = voice ? 0 : quiet + step;
-      if (quiet > 0.6 || chunks.length * step > 15) {
-        const clip = wav(chunks, c.audio.sampleRate);
-        talking = false; chunks = []; before = []; loud = 0;
-        answer(c, clip);
-      }
+      send(c, { realtimeInput: { audio: { data: btoa(String.fromCharCode(...new Uint8Array(pcm.buffer))), mimeType: 'audio/pcm;rate=16000' } } });
+      if (Math.sqrt(energy / pcm.length) > .02) heardAt = performance.now();
+      const now = talking ? 'يتكلم…' : c.muted ? 'المايك مكتوم' : performance.now() - heardAt < 600 ? 'أسمع صوتك…' : 'أسمعك…';
+      if (now !== shown) state(shown = now);
     };
     src.connect(node); node.connect(c.audio.destination);
     c.mic = [src, node];
-  }
-
-  // WAV 16kHz يشتغل من أي متصفح
-  function wav(chunks, rate) {
-    const all = new Float32Array(chunks.length * chunks[0].length);
-    chunks.forEach((x, i) => all.set(x, i * x.length));
-    const ratio = rate / 16000, n = Math.floor(all.length / ratio);
-    const view = new DataView(new ArrayBuffer(44 + n * 2));
-    const text = (at, s) => [...s].forEach((ch, i) => view.setUint8(at + i, ch.charCodeAt(0)));
-    text(0, 'RIFF'); view.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt ');
-    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
-    view.setUint32(24, 16000, true); view.setUint32(28, 32000, true);
-    view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, n * 2, true);
-    for (let i = 0; i < n; i++) {
-      const from = Math.floor(i * ratio), to = Math.floor((i + 1) * ratio);
-      let sum = 0; for (let j = from; j < to; j++) sum += all[j];
-      view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, sum / (to - from))) * 32767, true);
-    }
-    const bytes = new Uint8Array(view.buffer);
-    let bin = ''; for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
-    return btoa(bin);
-  }
-
-  async function answer(c, clip) {
-    c.busy = true; state('يفكر…');
-    try {
-      const signal = AbortSignal.any ? AbortSignal.any([c.abort.signal, AbortSignal.timeout(45000)]) : c.abort.signal;
-      const res = await request({ robot: c.robot.id, audio: clip, history: c.history }, signal);
-      await play(c, lines(res));
-    } catch (e) {
-      if (c === call) el('vcText').textContent = e.message;
-    }
-    if (c === call) { c.busy = false; state('أسمعك…'); }
-  }
-
-  // يقرأ الرد سطر سطر أول ما يوصل
-  async function* lines(res) {
-    const reader = res.body.getReader(), decoder = new TextDecoder();
-    let buffer = '';
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) { if (buffer.trim()) yield JSON.parse(buffer); return; }
-      const parts = (buffer + decoder.decode(value, { stream: true })).split('\n');
-      buffer = parts.pop();
-      for (const line of parts) if (line) yield JSON.parse(line);
-    }
-  }
-
-  // يشغل أجزاء الصوت (PCM 24kHz) أول بأول
-  async function play(c, items) {
-    await c.audio.resume();
-    const meter = c.audio.createAnalyser(), playing = [];
-    meter.fftSize = 512; meter.connect(c.audio.destination);
-    const samples = new Float32Array(meter.fftSize);
-    let at = 0, odd = [], stopped = false;
-    c.interrupt = () => { stopped = true; playing.forEach(x => x.stop()); };
-    for await (const item of items) {
-      if (c !== call) return;
-      if (item.error) el('vcText').textContent = item.error;
-      if (item.reply) {
-        c.mood = item.mood || 'happy';
-        el('vcText').textContent = item.reply;
-        if (item.heard) c.history = [...c.history, { role: 'user', text: item.heard }, { role: 'model', text: item.reply }].slice(-10);
-      }
-      if (!item.audio || stopped) continue;
-      const bytes = [...odd, ...Uint8Array.from(atob(item.audio), x => x.charCodeAt(0))];
-      odd = bytes.length % 2 ? [bytes.pop()] : [];
-      if (!bytes.length) continue;
-      const pcm = new Int16Array(new Uint8Array(bytes).buffer);
-      const buffer = c.audio.createBuffer(1, pcm.length, 24000), channel = buffer.getChannelData(0);
-      for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768;
-      const source = c.audio.createBufferSource();
-      source.buffer = buffer; source.connect(meter);
-      at = Math.max(at, c.audio.currentTime + .08);
-      source.start(at); at += buffer.duration;
-      playing.push(source);
-      state('يتكلم…');
-      c.measure = () => {
-        meter.getFloatTimeDomainData(samples);
-        return Math.min(1, Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length) * 6);
-      };
-    }
-    while (!stopped && c === call && c.audio.currentTime < at) await new Promise(done => setTimeout(done, 80));
-    c.measure = null; c.interrupt = null;
   }
 
   /* ---------- الوجه ---------- */
@@ -357,7 +365,7 @@
       const blink = t > blinkAt ? 1 : 0;
       set('eyeBlinkLeft', blink, .6); set('eyeBlinkRight', blink, .6);
       if (t > lookAt) { lookAt = t + 1 + Math.random() * 2; lx = (Math.random() - .5) * .3; ly = (Math.random() - .5) * .15; }
-      const thinking = c.busy && !c.measure;
+      const thinking = false;
       set('eyeLookOutLeft', Math.max(0, lx), k); set('eyeLookInRight', Math.max(0, lx), k);
       set('eyeLookInLeft', Math.max(0, -lx), k); set('eyeLookOutRight', Math.max(0, -lx), k);
       set('eyeLookUpLeft', thinking ? .35 : Math.max(0, ly), k); set('eyeLookUpRight', thinking ? .35 : Math.max(0, ly), k);
