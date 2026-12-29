@@ -32,14 +32,15 @@
   </div>
   <div class="vc" id="vcCall" hidden dir="rtl" role="dialog" aria-label="مكالمة">
     <canvas></canvas>
-    <div class="top"><b id="vcName"></b><div id="vcState" role="status"></div></div>
+    <div class="top"><b id="vcName"></b> <small>(نسخة 6)</small><div id="vcState" role="status"></div></div>
     <div class="foot"><p id="vcText"></p><div class="row">
       <button class="btn" id="vcMute">كتم المايك</button><button class="btn end" id="vcEnd">إنهاء</button>
     </div></div>
   </div>`);
 
   const el = id => document.getElementById(id);
-  const pick = el('vcPick'), screen = el('vcCall'), canvas = screen.querySelector('canvas');
+  const pick = el('vcPick'), screen = el('vcCall');
+  let canvas = screen.querySelector('canvas');
 
   // زر الاتصال فوق الدردشة
   const open = document.createElement('button');
@@ -117,6 +118,8 @@
   async function start(robot) {
     pick.hidden = true; screen.hidden = false;
     el('vcName').textContent = robot.name; el('vcText').textContent = '';
+    const fresh = canvas.cloneNode(); canvas.replaceWith(fresh); canvas = fresh; // المكالمة الثانية ما تطلع سوداء
+    screen.style.background = `#0b100e url("${robot.face}") center 30% / 220px no-repeat`;
     el('vcMute').textContent = 'كتم المايك';
     // لازم ينشأ مع ضغطة المستخدم عشان يشتغل الصوت في آيفون
     const audio = new (window.AudioContext || window.webkitAudioContext)();
@@ -130,9 +133,13 @@
     } catch { c.stopRing(); if (c === call) state('اسمح بالمايك ثم أعد المكالمة'); return; }
     if (c !== call) return c.stream.getTracks().forEach(t => t.stop());
     audio.resume().catch(() => {});
-    const face = avatar(c).catch(e => { console.error('avatar', e); });
+    const face = avatar(c).catch(e => {
+      console.error('avatar', e);
+      if (c === call && !el('vcText').textContent) el('vcText').textContent = 'الوجه ما تحمل: ' + e.message;
+    });
     try {
       // الاتصال يجهز وقت الرنين، عشان يرد على طول
+      state('أتصل بـ Gemini…');
       await Promise.all([connect(c), Promise.race([face, sleep(8000)])]);
     } catch (e) {
       c.stopRing();
@@ -164,7 +171,8 @@
     call.muted = !call.muted;
     el('vcMute').textContent = call.muted ? 'تشغيل المايك' : 'كتم المايك';
   };
-  canvas.onclick = () => { if (call && isTalking(call)) { call.skip = true; hushRobot(call); } }; // لمس الوجه يقاطع الكلام
+  // لمس الوجه يقاطع الكلام
+  screen.addEventListener('click', e => { if (e.target === canvas && call && isTalking(call)) { call.skip = true; hushRobot(call); } });
   const state = t => el('vcState').textContent = t;
 
   /* ---------- الاتصال المباشر بـ Gemini Live ---------- */
@@ -293,6 +301,9 @@
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    canvas.addEventListener('webglcontextlost', () => {
+      if (c === call) el('vcText').textContent = 'الجوال ما قدر يعرض المجسم ثلاثي الأبعاد';
+    });
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(26, 1, .05, 50);
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environmentIntensity = .55;
@@ -380,7 +391,7 @@
     };
     c.dispose = () => {
       scene.traverse(o => { o.geometry?.dispose(); [].concat(o.material || []).forEach(m => { Object.values(m).forEach(v => v?.isTexture && v.dispose()); m.dispose(); }); });
-      bg.dispose(); pmrem.dispose(); renderer.dispose();
+      bg.dispose(); pmrem.dispose(); renderer.dispose(); renderer.forceContextLoss();
     };
     c.frame = requestAnimationFrame(draw);
   }
