@@ -70,17 +70,26 @@
     files[r.bg] ||= get(r.bg);
     greetings[r.id] ||= request({ robot: r.id, greet: true }, AbortSignal.timeout(20000))
       .then(res => res.text()).then(t => t.trim().split('\n').map(JSON.parse))
-      .catch(() => { delete greetings[r.id]; return null; });
+      .catch(e => { delete greetings[r.id]; return [{ error: e.message }]; });
   }
 
   async function request(body, signal) {
     const { data: { session } } = await db.auth.getSession();
-    const res = await fetch(`${URL_DB}/functions/v1/voice404`, {
-      method: 'POST', signal,
-      headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'ما قدرت أرد');
+    let res;
+    try {
+      res = await fetch(`${URL_DB}/functions/v1/voice404`, {
+        method: 'POST', signal,
+        headers: { apikey: KEY, Authorization: 'Bearer ' + session?.access_token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    } catch (e) {
+      if (e.name === 'AbortError' || e.name === 'TimeoutError') throw new Error('الرد تأخر، جرب مرة ثانية');
+      throw new Error('ما وصلت لدالة voice404، تأكد إنها منشورة بهذا الاسم');
+    }
+    if (!res.ok) {
+      const out = await res.json().catch(() => ({}));
+      throw new Error((out.error || out.message || out.msg || 'خطأ') + ' (voice404: ' + res.status + ')');
+    }
     return res;
   }
 
@@ -112,6 +121,7 @@
       c.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch { c.stopRing(); if (c === call) state('اسمح بالمايك ثم أعد المكالمة'); return; }
     if (c !== call) return c.stream.getTracks().forEach(t => t.stop());
+    audio.resume(); // بعض الجوالات توقف الصوت بعد طلب المايك
     try { await avatar(c); }
     catch (e) { console.error('avatar', e); el('vcText').textContent = 'ما تحمل الوجه، المكالمة شغالة بالصوت'; }
     const greeting = await Promise.race([greetings[robot.id], new Promise(done => setTimeout(done, 4000, null))]);
@@ -147,17 +157,17 @@
   function listen(c) {
     const src = c.audio.createMediaStreamSource(c.stream), node = c.audio.createScriptProcessor(2048, 1, 1);
     const step = 2048 / c.audio.sampleRate;
-    let chunks = [], before = [], talking = false, quiet = 0, loud = 0, floor = 0.01;
+    let chunks = [], before = [], talking = false, quiet = 0, loud = 0, floor = 0.004;
     node.onaudioprocess = e => {
       if (c !== call) return;
       if (c.busy || c.muted) { chunks = []; before = []; talking = false; loud = 0; return; }
       const data = new Float32Array(e.inputBuffer.getChannelData(0));
       const rms = Math.sqrt(data.reduce((s, v) => s + v * v, 0) / data.length);
-      const voice = rms > Math.max(0.015, floor * 3);
+      const voice = rms > Math.max(0.01, floor * 2.5);
       if (!talking) {
         before.push(data); if (before.length > 6) before.shift();
         if (voice) loud++; else { loud = 0; floor = floor * 0.95 + rms * 0.05; }
-        if (loud >= 3) { talking = true; chunks = [...before]; quiet = 0; }
+        if (loud >= 3) { talking = true; chunks = [...before]; quiet = 0; state('أسمع صوتك…'); }
         return;
       }
       chunks.push(data);
@@ -211,7 +221,7 @@
     let buffer = '';
     while (true) {
       const { done, value } = await reader.read();
-      if (done) return;
+      if (done) { if (buffer.trim()) yield JSON.parse(buffer); return; }
       const parts = (buffer + decoder.decode(value, { stream: true })).split('\n');
       buffer = parts.pop();
       for (const line of parts) if (line) yield JSON.parse(line);
@@ -228,6 +238,7 @@
     c.interrupt = () => { stopped = true; playing.forEach(x => x.stop()); };
     for await (const item of items) {
       if (c !== call) return;
+      if (item.error) el('vcText').textContent = item.error;
       if (item.reply) {
         c.mood = item.mood || 'happy';
         el('vcText').textContent = item.reply;
