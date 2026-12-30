@@ -31,6 +31,8 @@
   .vc .round.off{background:#fff;color:#16201c}
   .vc .round.off .slash{display:inline}
   .vc .round:active{transform:scale(.92)}
+  #vcName{display:none}
+  #vcCall .foot p:empty{display:none}
   #vcSelf{position:absolute;top:max(76px,env(safe-area-inset-top));left:14px;width:104px;height:140px;object-fit:cover;border-radius:16px;border:2px solid #fff8;transform:scaleX(-1);z-index:1}
   #vcSelf[hidden]{display:none}
   .vc #vcFlip{position:absolute;top:calc(max(76px,env(safe-area-inset-top)) + 150px);left:42px;width:48px;height:48px;z-index:1;background:#000a}
@@ -196,13 +198,18 @@
       if (c === call) { state('ما قدرت أتصل'); el('vcText').textContent = e.message; }
       return;
     }
-    c.stopRing();
     if (c !== call) return;
     await wake(c);
     if (c !== call) return;
+    c.ringing = true;
     listen(c);
-    tune(audio, HELLO, .09);
+    setTimeout(() => answered(c), 12000); // ما نرن للأبد لو ما جا صوت
     send(c, { realtimeInput: { text: 'المستخدم اتصل عليك الحين، رد عليه بترحيب قصير وعرف باسمك.' } });
+  }
+
+  function answered(c) {
+    if (!c.ringing) return;
+    c.ringing = false; c.stopRing?.();
   }
 
   function end() {
@@ -297,7 +304,8 @@
   };
   // لمس الوجه يقاطع الكلام
   screen.addEventListener('click', e => { if (e.target === canvas && call && isTalking(call)) { call.skip = true; hushRobot(call); } });
-  const state = t => el('vcState').textContent = t;
+  // نعرض التنبيهات المهمة فقط (مايك، اتصال، انقطاع)
+  const state = t => el('vcState').textContent = /اسمح|ما قدرت|المس|انتهت/.test(t) ? t : '';
 
   /* ---------- الاتصال المباشر بـ Gemini Live ---------- */
   const WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
@@ -363,7 +371,7 @@
     const text = content.outputTranscription?.text;
     if (text) {
       if (c.fresh) { c.caption = ''; c.fresh = false; }
-      el('vcText').textContent = c.caption += text;
+      c.caption += text; el('vcText').textContent = '';
       c.mood = /آسف|أسف|للأسف|الله يعين/.test(c.caption) ? 'sad' : /ما شاء الله|معقولة|جد؟|والله؟/.test(c.caption) ? 'surprised' : 'happy';
     }
     if (content.turnComplete || content.interrupted) { c.skip = false; c.fresh = true; }
@@ -379,6 +387,7 @@
     if (!pcm.length) return;
     const buffer = c.audio.createBuffer(1, pcm.length, 24000), channel = buffer.getChannelData(0);
     for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768;
+    answered(c);
     const source = c.audio.createBufferSource();
     source.buffer = buffer; source.connect(c.meter);
     c.at = Math.max(c.at, c.audio.currentTime + .04);
@@ -406,7 +415,7 @@
     node.onaudioprocess = e => {
       if (c !== call || c.ws?.readyState !== 1) return;
       const data = e.inputBuffer.getChannelData(0), talking = isTalking(c);
-      const silent = c.muted || talking; // وهو يتكلم نرسل سكوت، عشان ما يسمع نفسه
+      const silent = c.muted || talking || c.ringing; // وهو يتكلم نرسل سكوت، عشان ما يسمع نفسه
       const pcm = new Int16Array(Math.floor(data.length / ratio));
       let energy = 0;
       for (let i = 0; i < pcm.length; i++) {
@@ -618,7 +627,7 @@
 
       const dist = camera.aspect < .8 ? 2.1 : 1.85, angle = Math.sin(t * .23) * .035;
       camera.position.set(head.x + Math.sin(angle) * dist, head.y - .06, head.z + Math.cos(angle) * dist);
-      camera.lookAt(head.x, head.y - .2, head.z);
+      camera.lookAt(head.x, head.y - (camera.aspect < .8 ? .2 : .16), head.z);
       scene.backgroundRotation.y = c.robot.turn || 0;
       renderer.render(scene, camera);
     };
@@ -752,28 +761,7 @@
     line.forEach((p, i) => {
       strip.push(p.x - .011, p.y, p.z, p.x + .011, p.y, p.z);
       stripUv.push(0, i / line.length * .2, .02, i / line.length * .2);
-      if (i) { const n = i * 2; stripIndex.push(n - 2, n, n - 1, n, n + 1, n - 1); }
-    });
-    const band = new THREE.BufferGeometry();
-    band.setAttribute('position', new THREE.Float32BufferAttribute(strip, 3));
-    band.setAttribute('uv', new THREE.Float32BufferAttribute(stripUv, 2));
-    band.setIndex(stripIndex); band.computeVertexNormals();
-    scene.add(new THREE.Mesh(band, plain));
-    for (const side of [-.011, .011]) {
-      const edge = new THREE.CatmullRomCurve3(line.map(p => v(p.x + side, p.y, p.z + .0004)));
-      scene.add(new THREE.Mesh(new THREE.TubeGeometry(edge, 80, .0007, 6), seam));
-    }
-    const pearl = new THREE.MeshStandardMaterial({ color: '#e9e6de', roughness: .25, metalness: .15 });
-    for (let i = 2; i < line.length; i += 6) {
-      const button = new THREE.Mesh(new THREE.CylinderGeometry(.0048, .0048, .0022, 20), pearl);
-      button.rotation.x = Math.PI / 2; button.position.copy(line[i]); button.position.z += .0015;
-      scene.add(button);
-    }
-  }
-
-  // خلفية احتياطية: مكتب بإضاءة دافية ومموهة (ضع man-bg.jpg لصورة حقيقية)
-  function room() {
-    const k = document.createElement('canvas'); k.width = 1024; k.height = 1024;
+      if (i) { const n = i * 2; stripIndex.push(n - 2, n, n - 1, n, n + 1, n - 1); }ئ
     const g = k.getContext('2d');
     const wall = g.createLinearGradient(0, 0, 1024, 1024); wall.addColorStop(0, '#4a4038'); wall.addColorStop(1, '#171513');
     g.fillStyle = wall; g.fillRect(0, 0, 1024, 1024);
