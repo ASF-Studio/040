@@ -2841,25 +2841,21 @@ body > .lv[hidden]{display:none}
 </script>
 <script src="calls.js?v=8"></script>
 <style>
-header #lvtop{margin-inline-start:auto;border:1px solid #0b7a4b;border-radius:20px;padding:6px 16px;background:transparent;color:inherit;font-weight:700}
-body > .lv{position:fixed!important;top:calc(64px + env(safe-area-inset-top,0px))!important;bottom:auto!important;left:50%!important;right:auto!important;transform:translateX(-50%)}
-[aria-label="المستويات"]:not(#lvtop){display:none!important}
 .coding{width:100%!important;max-width:420px;height:48px!important;padding:10px 0!important;border-radius:24px!important;background:linear-gradient(100deg,transparent 30%,#2ee59d66 50%,transparent 70%) 0 0/220% 100%,#0b7a4b14!important;animation:codebar 1.4s linear infinite}
 @keyframes codebar{from{background-position:120% 0,0 0}to{background-position:-120% 0,0 0}}
+[aria-label="المستويات"],#lvfx{display:none!important}
+#lvbar.lv{--c:#2ee59d;--speed:2.4s;position:static!important;transform:none!important;display:flex!important;flex:none;flex-direction:column;gap:2px;width:auto!important;max-width:720px!important;align-self:stretch;margin:6px 10px;padding:8px 14px;border-radius:18px;background:#101816;color:#fff;box-shadow:none;backdrop-filter:none}
+#lvbar[data-n="0"]{--c:#38bdf8;--speed:3.6s}#lvbar[data-n="2"]{--c:#a855f7;--speed:1.4s}#lvbar[data-n="3"]{--c:#ffb020;--speed:.7s}
+#lvbar .lvt b{font-size:16px}#lvbar .lvt small{display:none}
+#lvbar input[type=range]{height:34px;background:repeating-linear-gradient(100deg,transparent 0 22px,color-mix(in srgb,var(--c) 35%,transparent) 30px,transparent 38px 60px);background-size:200% 100%;border-radius:18px;animation:lvflow var(--speed) linear infinite}
+@keyframes lvflow{to{background-position:-120px 0}}
+@media(prefers-reduced-motion:reduce){#lvbar input[type=range]{animation:none}}
 </style>
 <script>
-/* زر المستوى فوق الدردشة */
+/* بار المستوى ثابت فوق الدردشة */
 {
-  const panel = document.querySelector('body > .lv'), old = document.querySelector('[aria-label="المستويات"]');
-  if (panel && old) {
-    const chip = document.createElement('button');
-    chip.type = 'button'; chip.id = 'lvtop'; chip.textContent = 'المستوى';
-    const name = () => { const t = panel.querySelector('.lvt b')?.textContent; if (t) chip.textContent = t; };
-    new MutationObserver(name).observe(panel, { childList: true, subtree: true });
-    name();
-    chip.onclick = e => { e.stopPropagation(); old.click(); };
-    document.querySelector('header').append(chip);
-  }
+  const panel = document.querySelector('body > .lv');
+  if (panel) { panel.id = 'lvbar'; document.getElementById('list').before(panel); }
 }
 </script>
 </body>
