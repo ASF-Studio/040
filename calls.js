@@ -22,7 +22,17 @@
   #vcCall .top{padding-top:max(14px,env(safe-area-inset-top))}
   #vcCall .foot{margin-top:auto;padding-bottom:max(20px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#000b)}
   #vcCall .foot p{min-height:3em;margin:0 auto 12px;max-width:34em}
-  #vcCall .row{display:flex;gap:12px;justify-content:center}
+  #vcCall .row{display:flex;gap:26px;justify-content:center;align-items:center;direction:rtl}
+  .vc .round{flex:none;min-width:0;min-height:0;width:58px;height:58px;border-radius:50%;border:0;padding:0;display:grid;place-items:center;background:#ffffff2e;color:#fff;backdrop-filter:blur(8px)}
+  .vc .round svg{width:26px;height:26px}
+  .vc .round.end{width:72px;height:72px;aspect-ratio:1;background:#e5484d}
+  .vc .round.end svg{width:34px;height:34px}
+  .vc .round .slash{display:none}
+  .vc .round.off{background:#fff;color:#16201c}
+  .vc .round.off .slash{display:inline}
+  .vc .round:active{transform:scale(.92)}
+  #vcSelf{position:absolute;top:max(76px,env(safe-area-inset-top));left:14px;width:104px;height:140px;object-fit:cover;border-radius:16px;border:2px solid #fff8;transform:scaleX(-1);z-index:1}
+  #vcSelf[hidden]{display:none}
   #vcBtn{margin-inline-start:auto}`;
   document.head.append(css);
 
@@ -32,9 +42,12 @@
   </div>
   <div class="vc" id="vcCall" hidden dir="rtl" role="dialog" aria-label="مكالمة">
     <canvas></canvas>
+    <video id="vcSelf" autoplay muted playsinline hidden></video>
     <div class="top"><b id="vcName"></b><div id="vcState" role="status"></div></div>
     <div class="foot"><p id="vcText"></p><div class="row">
-      <button class="btn" id="vcMute">كتم المايك</button><button class="btn end" id="vcEnd">إنهاء</button>
+      <button class="round" id="vcMute" aria-label="المايك" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></button>
+      <button class="round end" id="vcEnd" aria-label="إنهاء المكالمة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15v-2.5C5.500 10 8.500 9 12 9s6.500 1 9 3.500V15l-4.500 1v-3a12 12 0 00-9 0v3z" fill="currentColor"/></svg></button>
+      <button class="round off" id="vcCam" aria-label="الكاميرا" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3"/><path class="slash" d="M4 4l16 16"/></svg></button>
     </div></div>
   </div>`);
 
@@ -61,11 +74,13 @@
   const files = {};
   let modules = null;
   const spare = {}; // مفتاح مكالمة جاهز قبل ما تضغط
+  let best = 0; // آخر نموذج اشتغل، نبدأ به المرة الجاية
+  try { best = Number(localStorage.getItem('vcModel')) || 0; } catch {}
 
   function ready(r) {
     if (spare[r.id] && Date.now() - spare[r.id].at < 20 * 60000) return;
-    const item = spare[r.id] = { at: Date.now() };
-    item.data = request({ robot: r.id, model: 0 }, AbortSignal.timeout(15000)).then(res => res.json())
+    const item = spare[r.id] = { at: Date.now(), model: best };
+    item.data = request({ robot: r.id, model: best }, AbortSignal.timeout(15000)).then(res => res.json())
       .catch(() => { if (spare[r.id] === item) delete spare[r.id]; return null; });
   }
   // أول ما يفتح الموقع ويسجل دخوله، نجهز المكالمة بالخلفية
@@ -122,15 +137,28 @@
   }
   screen.addEventListener('pointerdown', () => call?.audio.resume().catch(() => {}));
 
-  // نغمة الانتظار: ترن لين يرد
+  // نغمات ناعمة: [التردد، متى تبدأ]
+  function tune(audio, notes, volume = .14) {
+    const out = audio.createGain(); out.connect(audio.destination);
+    for (const [freq, at] of notes) {
+      for (const [times, strength] of [[1, 1], [2, .25]]) {
+        const o = audio.createOscillator(), g = audio.createGain(), start = audio.currentTime + at;
+        o.frequency.value = freq * times;
+        g.gain.setValueAtTime(0, start);
+        g.gain.linearRampToValueAtTime(volume * strength, start + .015);
+        g.gain.exponentialRampToValueAtTime(.001, start + .55);
+        o.connect(g); g.connect(out); o.start(start); o.stop(start + .6);
+      }
+    }
+    return out;
+  }
+  const RING = [[523, 0], [659, .16], [784, .32], [1047, .48], [784, .72], [1047, .88]];
+  const HELLO = [[784, 0], [1175, .11]];
+  const BYE = [[784, 0], [587, .17], [392, .34]];
+
   function ring(audio) {
-    const out = audio.createGain(); out.gain.value = .12; out.connect(audio.destination);
-    const beep = () => {
-      const o = audio.createOscillator(); o.frequency.value = 425; o.connect(out);
-      o.start(); o.stop(audio.currentTime + 1);
-    };
-    beep();
-    const timer = setInterval(beep, 2500);
+    let out = tune(audio, RING);
+    const timer = setInterval(() => { out = tune(audio, RING); }, 2200);
     return () => { clearInterval(timer); out.disconnect(); };
   }
 
@@ -139,13 +167,14 @@
     el('vcName').textContent = robot.name; el('vcText').textContent = '';
     const fresh = canvas.cloneNode(); canvas.replaceWith(fresh); canvas = fresh; // المكالمة الثانية ما تطلع سوداء
     screen.style.background = `#0b100e url("${robot.face}") center 30% / 220px no-repeat`;
-    el('vcMute').textContent = 'كتم المايك';
+    el('vcMute').classList.remove('off'); el('vcMute').ariaPressed = 'false';
     // لازم ينشأ مع ضغطة المستخدم عشان يشتغل الصوت في آيفون
     const audio = new (window.AudioContext || window.webkitAudioContext)();
     audio.resume();
     const c = call = { robot, audio, mood: 'happy', muted: false, level: 0, at: 0, playing: [], caption: '', abort: new AbortController() };
     preload(robot);
     c.stopRing = ring(audio);
+    const rang = sleep(700); // نسمع النغمة على الأقل
     state('يرن…');
     try {
       c.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -158,7 +187,7 @@
     });
     try {
       // الاتصال يجهز وقت الرنين، عشان يرد على طول
-      await Promise.all([connect(c), Promise.race([face, sleep(2500)])]);
+      await Promise.all([connect(c), Promise.race([face, sleep(2500)]), rang]);
     } catch (e) {
       c.stopRing();
       if (c === call) { state('ما قدرت أتصل'); el('vcText').textContent = e.message; }
@@ -169,6 +198,7 @@
     await wake(c);
     if (c !== call) return;
     listen(c);
+    tune(audio, HELLO, .09);
     send(c, { realtimeInput: { text: 'المستخدم اتصل عليك الحين، رد عليه بترحيب قصير وعرف باسمك.' } });
   }
 
@@ -182,13 +212,54 @@
     c.stream?.getTracks().forEach(t => t.stop());
     cancelAnimationFrame(c.frame);
     c.dispose?.();
-    c.audio.close();
+    stopCamera(c);
+    hushRobot(c);
+    tune(c.audio, BYE);
+    setTimeout(() => c.audio.close(), 1100);
   }
   el('vcEnd').onclick = end;
   el('vcMute').onclick = () => {
     if (!call) return;
     call.muted = !call.muted;
-    el('vcMute').textContent = call.muted ? 'تشغيل المايك' : 'كتم المايك';
+    el('vcMute').classList.toggle('off', call.muted); el('vcMute').ariaPressed = String(call.muted);
+  };
+
+  /* ---------- الكاميرا: أسامة يشوفك ---------- */
+  function stopCamera(c) {
+    clearInterval(c.frames);
+    c.video?.getTracks().forEach(t => t.stop());
+    c.video = null;
+    const self = el('vcSelf'); self.srcObject = null; self.hidden = true;
+    el('vcCam').classList.add('off'); el('vcCam').ariaPressed = 'false';
+  }
+
+  el('vcCam').onclick = async () => {
+    const c = call;
+    if (!c || c.opening) return;
+    if (c.video) return stopCamera(c);
+    c.opening = true;
+    try {
+      const video = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 } } });
+      if (c !== call) return video.getTracks().forEach(t => t.stop());
+      c.video = video;
+      const self = el('vcSelf'); self.srcObject = video; self.hidden = false;
+      el('vcCam').classList.remove('off'); el('vcCam').ariaPressed = 'true';
+      await self.play().catch(() => {});
+      const shot = document.createElement('canvas');
+      let sent = 0;
+      const frame = () => {
+        if (!self.videoWidth || c.ws?.readyState !== 1) return;
+        shot.width = 512; shot.height = Math.round(512 * self.videoHeight / self.videoWidth);
+        shot.getContext('2d').drawImage(self, 0, 0, shot.width, shot.height);
+        send(c, { realtimeInput: { video: { data: shot.toDataURL('image/jpeg', .6).split(',')[1], mimeType: 'image/jpeg' } } });
+        // أول ما يشوفك يعلق من نفسه
+        if (++sent === 2) send(c, { realtimeInput: { text: 'فتحت الكاميرا. علق بجملة قصيرة ولطيفة على اللي تشوفه الحين.' } });
+      };
+      c.frames = setInterval(frame, 1000); // صورة كل ثانية
+    } catch (e) {
+      console.error(e);
+      if (c === call) el('vcText').textContent = 'ما قدرت أفتح الكاميرا، اسمح بها من المتصفح';
+    } finally { c.opening = false; }
   };
   // لمس الوجه يقاطع الكلام
   screen.addEventListener('click', e => { if (e.target === canvas && call && isTalking(call)) { call.skip = true; hushRobot(call); } });
@@ -201,9 +272,9 @@
 
   async function connect(c) {
     const problems = [];
-    for (const model of [0, 1, 2]) {
+    for (const model of [best, ...[0, 1, 2].filter(x => x !== best)]) {
       let data = null;
-      if (!model && !c.handle && spare[c.robot.id]) {
+      if (!c.handle && spare[c.robot.id]?.model === model) {
         const item = spare[c.robot.id]; delete spare[c.robot.id]; // المفتاح يستخدم مرة وحدة
         if (Date.now() - item.at < 20 * 60000) data = await within(item.data, 15000, 'voice404 ما ردت').catch(() => null);
       }
@@ -214,7 +285,11 @@
       const { token, setup, error } = data;
       if (!token) throw new Error(error || 'حدّث دالة voice404 في Supabase');
       if (c !== call) return;
-      try { return await dial(c, token, setup); }
+      try {
+        await dial(c, token, setup);
+        best = model; try { localStorage.setItem('vcModel', model); } catch {}
+        return;
+      }
       catch (e) { problems.push(setup.model.replace('models/', '') + ': ' + e.message); console.error(e); }
     }
     throw new Error(problems.join(' | '));
@@ -272,7 +347,7 @@
     for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768;
     const source = c.audio.createBufferSource();
     source.buffer = buffer; source.connect(c.meter);
-    c.at = Math.max(c.at, c.audio.currentTime + .04);
+    c.at = Math.max(c.at, c.audio.currentTime + .02);
     source.start(c.at); c.at += buffer.duration;
     c.playing.push(source);
     source.onended = () => c.playing.splice(c.playing.indexOf(source), 1);
@@ -291,9 +366,9 @@
 
   /* ---------- المايك: يرسل صوتك أول بأول ---------- */
   function listen(c) {
-    const src = c.audio.createMediaStreamSource(c.stream), node = c.audio.createScriptProcessor(1024, 1, 1);
+    const src = c.audio.createMediaStreamSource(c.stream), node = c.audio.createScriptProcessor(512, 1, 1);
     const ratio = c.audio.sampleRate / 16000;
-    let shown = '', heardAt = 0;
+    let shown = '', heardAt = 0, noise = .004;
     node.onaudioprocess = e => {
       if (c !== call || c.ws?.readyState !== 1) return;
       const data = e.inputBuffer.getChannelData(0), talking = isTalking(c);
@@ -306,8 +381,14 @@
         const v = silent ? 0 : Math.max(-1, Math.min(1, sum / (to - from)));
         energy += v * v; pcm[i] = v * 32767;
       }
+      // بعد ما تسكت نرسل سكوت صافي، عشان الضجيج ما يأخر رده
+      const rms = Math.sqrt(energy / pcm.length), quiet = performance.now() - heardAt;
+      if (rms > Math.max(.012, noise * 3)) heardAt = performance.now();
+      else {
+        if (quiet > 1500) noise = noise * .95 + rms * .05;
+        else if (quiet > 180) pcm.fill(0);
+      }
       send(c, { realtimeInput: { audio: { data: btoa(String.fromCharCode(...new Uint8Array(pcm.buffer))), mimeType: 'audio/pcm;rate=16000' } } });
-      if (Math.sqrt(energy / pcm.length) > .02) heardAt = performance.now();
       const now = talking ? 'يتكلم…' : c.muted ? 'المايك مكتوم' : performance.now() - heardAt < 600 ? 'أسمع صوتك…' : 'أسمعك…';
       if (now !== shown) state(shown = now);
     };
