@@ -616,6 +616,10 @@ async function send() {
       else msg('البحث ما اشتغل، هذا رد بدون مصادر');
     }
     const sent = withStyle(history).map(m => ({ ...m }));
+    const past = chats.filter(c => c !== cur && c.turns?.length).slice(0, 6)
+      .map(c => c.turns.slice(0, 3).map(t => String(t[0]).split(']\n').pop().slice(0, 90)).join(' / '))
+      .join(' | ').replace(/[\]\n]/g, ' ');
+    if (past) sent.at(-1).content = '[للعلم فقط، أسئلة المستخدم في محادثات سابقة: ' + past + ']\n' + sent.at(-1).content;
     if (/وصف[ةه]|طبخ|جدول|مقارن/.test(text)) sent.at(-1).content += '\n(اعرض المكونات أو البيانات في جدول markdown)';
     res ||= await fetch(`${URL_DB}/functions/v1/${light ? 'ai404' : team.length ? 'agent404' : 'call404'}`, {
       method: 'POST', signal: stop.signal,
@@ -1778,7 +1782,8 @@ addEventListener('message', async e => {
   });
 
   /* الطور الخرافي: 12 جولة وصور داخل إطار لابتوب */
-  const ROUNDS = 25;
+  const ROUNDS = 25, BUDGET = 8 * 60000;
+  const lost = (a, b) => [...new Set(a.match(/\bid=["'][\w-]+["']|function\s+\w+|<(section|nav|form)\b/g) || [])].filter(x => !b.includes(x));
   const FOCUS = ['ترتيب الأقسام ووضوح المحتوى', 'الهوية البصرية: الألوان والخطوط', 'المنيو أو المنتجات والأسعار', 'الطلب والسلة والتواصل', 'الجوال واللمس', 'الموقع الجغرافي وساعات العمل', 'حركات ناعمة وخفيفة', 'السرعة وتخفيف الكود', 'سهولة الوصول وتباين النصوص', 'اختبار كل زر ونموذج وإصلاحه', 'لمسات نهائية ومراجعة كاملة'];
   const shoot = code => new Promise(done => {
     const f = document.createElement('iframe'), box = document.createElement('div'), shots = [];
@@ -1901,17 +1906,29 @@ addEventListener('message', async e => {
           if (fixed) { code = await photos(fixed); r = await tryPage(code); alive(); }
         }
         if (getLv() === 'max') {
-          let next = '', fails = 0;
-          for (let i = 2; i <= ROUNDS; i++) {
+          let fails = 0, idle_ = 0;
+          const began = Date.now();
+          for (let i = 2; i <= ROUNDS && Date.now() - began < BUDGET; i++) {
             try {
               step('جولة التطوير ' + i + ' من ' + ROUNDS);
-              const res = await ask('طور هذا الموقع. تركيز الجولة: ' + FOCUS[(i - 2) % FOCUS.length] + (next ? '. وأيضاً: ' + next : '') + '. لا تحذف ميزة موجودة. أعط ملف ```html كامل وخفيف، وبعده كتلة ```next فيها سطر واحد: أهم تحسين ناقص.\nوصف المشروع: ' + brief + '\n```html\n' + code + '\n```');
-              next = res.match(/```next\s*([\s\S]*?)```/)?.[1]?.trim() || '';
-              let better = res.match(HTML)?.[1];
-              if (!better || !/<\/html>/i.test(better) || better.length < code.length * .7) continue;
-              better = await photos(better);
-              const test = await tryPage(better); alive();
-              if (test.errors.length <= r.errors.length) { code = better; r = test; }
+              const res = await ask('حسّن هذا الموقع. تركيز الجولة: ' + FOCUS[(i - 2) % FOCUS.length] + '. لا تعيد كتابة الملف ولا تحذف ميزة. أعط فقط كتلة ```json فيها مصفوفة تعديلات [{"find":"نص منسوخ حرفياً من الكود ويظهر مرة واحدة","replace":"النص الجديد"}]، بحد أقصى 6 تعديلات. إذا ما بقي تحسين مهم أعط [].\nوصف المشروع: ' + brief + '\n```html\n' + code + '\n```');
+              let edits;
+              try { edits = JSON.parse(res.match(/```json\s*([\s\S]*?)```/)?.[1] || res.trim()); if (!Array.isArray(edits)) throw 0; }
+              catch { if (++idle_ >= 3) break; continue; } // رد غير مفهوم: ننتقل بدون انتظار
+              if (!edits.length) break;
+              let better = code;
+              for (const { find, replace } of edits) {
+                const parts = find ? better.split(find) : [];
+                if (parts.length === 2 && typeof replace === 'string') better = parts.join(replace);
+              }
+              let used = false;
+              if (better !== code && !lost(code, better).length) {
+                better = await photos(better);
+                const test = await tryPage(better); alive();
+                if (test.errors.length <= r.errors.length) { code = better; r = test; used = true; }
+              }
+              idle_ = used ? 0 : idle_ + 1;
+              if (idle_ >= 3) break;
               fails = 0;
             } catch (e) {
               if (id !== chatId) throw e;
@@ -1921,6 +1938,14 @@ addEventListener('message', async e => {
               i--;
             }
           }
+        }
+        // لا نقبل تعديل يشيل أشياء ما طلب المستخدم حذفها
+        if (old && !/احذف|امسح|شيل|وخر|من جديد/.test(q) && lost(old, code).length > 2) {
+          try {
+            const fixed = (await ask('هذا التعديل حذف أجزاء من الموقع: ' + lost(old, code).slice(0, 25).join(' , ') + '. أرجعها كلها مع إبقاء المطلوب: ' + q + '\nالأصلي:\n```html\n' + old + '\n```\nالمعدل:\n```html\n' + code + '\n```\nأعط ملف ```html كامل.')).match(HTML)?.[1];
+            code = fixed && lost(old, fixed).length <= 2 ? fixed : old;
+          } catch (e) { if (stop.signal.aborted || id !== chatId) throw e; code = old; }
+          if (code === old) msg('ما طبقت التعديل لأنه كان بيحذف أجزاء من موقعك، جرب تطلبه بشكل أوضح');
         }
         finalCode = code;
         reply = (r.errors.length ? 'خلصت، بس التجربة لقت: ' + r.errors.join(' | ') : r.skipped ? 'خلصت. ما جربته تلقائياً على الجوال عشان ما يعلق.' : 'خلصت وجربته، وما ظهرت أخطاء تشغيل.') + '\n```html\n' + code + '\n```' + (sql ? '\n' + sql : '') + (asks ? '\n' + asks : '');
@@ -1943,7 +1968,7 @@ addEventListener('message', async e => {
     if (busy) return;
     const q = $('text').value.trim(), id = chatId;
     const built = history.some(m => m.role === 'assistant' && /```html/i.test(m.content));
-    if (!pending.length && (BUILD.test(q) || (getLv() === 'max' && /(سو|ابي|أبي|ابغى|صمم).{0,30}(محل|مطعم|كوفي|شركة)/.test(q)) || (built && /عدل|غير|ضيف|ضف|صلح|طور|حسن|خل|ما يشتغل|خطأ|خربان/.test(q)))) return pro(q);
+    if (!pending.length && (BUILD.test(q) || (getLv() === 'max' && /(سو|ابي|أبي|ابغى|صمم).{0,30}(محل|مطعم|كوفي|شركة)/.test(q)) || (built && /كبر|صغر|لون|شيل|احذف|حط|وخر|زيد|عدل|غير|ضيف|ضف|صلح|طور|حسن|خل|ما يشتغل|خطأ|خربان/.test(q)))) return pro(q);
     await before();
     const last = history.at(-1);
     if (id !== chatId || busy || last?.role !== 'assistant' || !last.content.includes('PHOTO:')) return;
