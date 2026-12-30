@@ -1489,11 +1489,23 @@ function link(a,on){const s=S(),m=s.own.find(x=>x.name===a.name&&x.k===a.k);if(o
 const open=()=>{};
 const nav=el('button');nav.type='button';setBtn(nav,'bot','إيجنت');window.openAgents=open;window.agentInfo=k=>LIB[k];window.levelRule=()=>LV[S().lv][1];window.getLv=()=>S().lv;nav.onclick=open;
 const bar=el('div','lv');document.querySelector('footer').before(bar);
-function levels(){const cur=uid?S().lv:'mid';bar.textContent='';for(const[k,[n]]of Object.entries(LV)){const b=button(bar,'',n,()=>{const s=S();s.lv=k;save(s);levels()});if(k===cur)b.className='on';if(k==='max')b.append(' ',el('span','badge','الأعلى'))}}
+// الأوضاع بالسحب: من سريع إلى خرافي
+const HINT=['رد قصير ومباشر','للاستخدام اليومي','يراجع ويصلح قبل ما يسلّم','أقوى طور: يطوّر طلبك لمواصفات كاملة'];
+function levels(){const keys=Object.keys(LV),at=Math.max(0,keys.indexOf(uid?S().lv:'mid'));
+  bar.innerHTML=`<div class="lvt"><b></b><small></small></div><input type="range" min="0" max="3" step="0.01" aria-label="المستوى"><div class="lvs">${keys.map(k=>`<span>${LV[k][0]}</span>`).join('')}</div>`;
+  const range=bar.querySelector('input');let last=at;
+  const paint=()=>{const v=+range.value,n=Math.round(v);bar.dataset.v=v;bar.dataset.n=n;
+    bar.querySelector('b').textContent=LV[keys[n]][0];bar.querySelector('small').textContent=HINT[n];
+    bar.querySelectorAll('.lvs span').forEach((x,i)=>x.className=i===n?'on':'');range.style.setProperty('--p',v/3*100+'%');
+    if(n!==last){last=n;navigator.vibrate?.(n===3?[30,40,60]:15)}};
+  const keep=()=>{const n=Math.round(+range.value);range.value=n;paint();if(uid){const s=S();s.lv=keys[n];save(s)}};
+  range.value=at;range.oninput=paint;range.onchange=keep;
+  bar.querySelectorAll('.lvs span').forEach((x,i)=>x.onclick=()=>{range.value=i;keep()});paint()}
 const plus=el('button','sq','+');plus.type='button';plus.ariaLabel=plus.title='المستويات';plus.style.fontSize='24px';
 $('text').before(plus);document.body.append(bar);bar.hidden=true;
-plus.onclick=e=>{e.stopPropagation();levels();const r=plus.getBoundingClientRect();bar.style.bottom=(innerHeight-r.top+8)+'px';bar.style.left=Math.max(8,Math.min(innerWidth-268,r.left-110))+'px';bar.hidden=!bar.hidden};
-document.addEventListener('click',e=>{if(!bar.contains(e.target))bar.hidden=true});bar.addEventListener('click',e=>{if(e.target.closest('button'))bar.hidden=true});
+plus.onclick=e=>{e.stopPropagation();levels();const r=plus.getBoundingClientRect();bar.style.bottom=(innerHeight-r.top+8)+'px';bar.style.left=Math.max(8,Math.min(innerWidth-328,r.left-150))+'px';bar.hidden=!bar.hidden};
+let inside=false;document.addEventListener('pointerdown',e=>inside=bar.contains(e.target),true);
+document.addEventListener('click',e=>{if(!bar.contains(e.target)&&!inside)bar.hidden=true;inside=false});bar.addEventListener('click',e=>{if(e.target.closest('button'))bar.hidden=true});
 document.head.insertAdjacentHTML('beforeend',`<style>
 .lv{position:fixed;z-index:30;width:260px;flex-direction:column;background:#fff;border:1px solid #d5ddd9;border-radius:18px;padding:8px;box-shadow:0 12px 40px #0003}
 .lv button{display:grid;grid-template-columns:1fr auto;justify-items:start;text-align:start;border:0;padding:10px 12px;font-size:15px}
@@ -2747,6 +2759,86 @@ function addSources(out, list) {
 }
 $('settings').addEventListener('click', e => { if (e.target === $('settings')) $('settings').hidden = true; });
 </script>
-<script src="calls.js"></script>
+<style>
+body > .lv{width:320px;max-width:calc(100vw - 16px);padding:16px;gap:12px;border:1px solid #ffffff26;background:#101816e6;color:#fff;backdrop-filter:blur(10px)}
+body > .lv[hidden]{display:none}
+.lv .lvt{text-align:center}.lv .lvt b{display:block;font-size:26px;color:var(--c,#2ee59d);text-shadow:0 0 18px var(--c,#2ee59d)}.lv .lvt small{opacity:.75}
+.lv input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:transparent;margin:0;touch-action:none;border:0;padding:0;box-shadow:none}
+.lv input[type=range]::-webkit-slider-runnable-track{height:12px;border-radius:9px;background:linear-gradient(to left,var(--c,#2ee59d) var(--p),#ffffff24 var(--p))}
+.lv input[type=range]::-moz-range-track{height:12px;border-radius:9px;background:#ffffff24}
+.lv input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:32px;height:32px;margin-top:-10px;border-radius:50%;background:#fff;border:5px solid var(--c,#2ee59d);box-shadow:0 0 18px var(--c,#2ee59d)}
+.lv input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#fff;border:5px solid var(--c,#2ee59d)}
+.lv .lvs{display:flex;justify-content:space-between;font-size:13px}.lv .lvs span{cursor:pointer;opacity:.55;padding:4px}.lv .lvs span.on{opacity:1;font-weight:700;background:transparent;color:var(--c,#2ee59d)}
+#lvfx{position:fixed;inset:0;width:100%;height:100%;z-index:29;pointer-events:none}
+</style>
+<canvas id="lvfx" hidden aria-hidden="true"></canvas>
+<script>
+/* خلفية متحركة تقوى مع السحب */
+(() => {
+  const bar = document.querySelector('body > .lv'), cv = document.getElementById('lvfx'), g = cv.getContext('2d');
+  const colors = [[56,189,248],[46,229,157],[168,85,247],[255,176,32]];
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const dots = Array.from({length: 260}, () => ({a: Math.random() * 6.28, r: Math.random(), s: .3 + Math.random()}));
+  let frame = 0, t = 0, last = 0, v = 1;
+  function draw(now) {
+    if (bar.hidden) { cv.hidden = true; frame = 0; return; }
+    frame = requestAnimationFrame(draw);
+    const dt = Math.min(.05, (now - last) / 1000); last = now;
+    const goal = +bar.dataset.v || 0; v += (goal - v) * Math.min(1, dt * 8);
+    if (!calm) t += dt * (.4 + v * v * .35);
+    const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio, 2);
+    if (cv.width !== w * d || cv.height !== h * d) { cv.width = w * d; cv.height = h * d; }
+    g.setTransform(d, 0, 0, d, 0, 0);
+    const i = Math.min(2, Math.floor(v)), f = v - i, c = colors[i].map((x, k) => Math.round(x + (colors[i + 1][k] - x) * f));
+    const paint = a => `rgba(${c},${a})`;
+    bar.style.setProperty('--c', paint(1));
+    g.globalCompositeOperation = 'source-over';
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = `rgba(4,8,10,${.82 + v * .04})`; g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'lighter';
+    const cx = w / 2, cy = h * .42, size = Math.hypot(w, h) / 2;
+    const glow = g.createRadialGradient(cx, cy, 0, cx, cy, size * (.35 + v * .2));
+    glow.addColorStop(0, paint(.12 + v * .09 + Math.sin(t * 3) * .03 * v)); glow.addColorStop(1, paint(0));
+    g.fillStyle = glow; g.fillRect(0, 0, w, h);
+    // موجات
+    for (let n = 0; n < 2 + Math.round(v * 2); n++) {
+      g.beginPath();
+      for (let x = 0; x <= w + 12; x += 12) {
+        const y = h * .72 + n * 14 + Math.sin(x * .011 + t * 2 + n) * (14 + v * 20) + Math.sin(x * .027 - t * 3) * v * 9;
+        x ? g.lineTo(x, y) : g.moveTo(x, y);
+      }
+      g.strokeStyle = paint(.35 - n * .03); g.lineWidth = 2; g.stroke();
+    }
+    // نجوم تدور حول المركز، تزيد وتسرع مع المستوى
+    const count = Math.round(30 + v * v * 25);
+    for (let n = 0; n < count && n < dots.length; n++) {
+      const p = dots[n], r = ((p.r - t * .06 * p.s * v) % 1 + 1) % 1, a = p.a + t * p.s * .5 + (1 - r) * v;
+      const x = cx + Math.cos(a) * r * size, y = cy + Math.sin(a) * r * size * .8;
+      g.strokeStyle = paint(.9 * (1 - r * .5)); g.lineWidth = 1 + p.s * v * .6; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(a) * v * 9 * p.s, y + Math.cos(a) * v * 7 * p.s); g.stroke();
+    }
+    // خرافي: حلقات طاقة وبرق
+    const max = Math.max(0, v - 2);
+    if (max > 0) {
+      for (let n = 0; n < 4; n++) {
+        const k = (t * .35 + n / 4) % 1;
+        g.beginPath(); g.ellipse(cx, cy, k * size, k * size * .6, t * .2, 0, 6.29);
+        g.strokeStyle = `rgba(255,210,110,${(1 - k) * .6 * max})`; g.lineWidth = 3; g.stroke();
+      }
+      if (!calm && Math.random() < .12 * max) {
+        let x = Math.random() * w, y = 0;
+        g.beginPath(); g.moveTo(x, y);
+        while (y < h * .6) { x += (Math.random() - .5) * 70; y += 25 + Math.random() * 35; g.lineTo(x, y); }
+        g.strokeStyle = 'rgba(255,240,200,.8)'; g.lineWidth = 2; g.shadowColor = '#ffb020'; g.shadowBlur = 20; g.stroke(); g.shadowBlur = 0;
+      }
+    }
+  }
+  new MutationObserver(() => {
+    if (bar.hidden || frame) return;
+    cv.hidden = false; v = +bar.dataset.v || 0; last = performance.now(); frame = requestAnimationFrame(draw);
+  }).observe(bar, { attributes: true, attributeFilter: ['hidden'] });
+})();
+</script>
+<script src="calls.js?v=8"></script>
 </body>
 </html>
