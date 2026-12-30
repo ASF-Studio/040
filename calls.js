@@ -47,7 +47,7 @@
   open.id = 'vcBtn'; open.className = 'sq'; open.ariaLabel = open.title = 'مكالمة';
   open.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M6.6 10.8a15 15 0 006.6 6.6l2.2-2.2c.3-.3.7-.4 1.1-.2 1.2.4 2.4.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.7 21 3 13.3 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.2.2 2.4.6 3.6.1.4 0 .8-.2 1z"/></svg>';
   document.querySelector('main header, header').append(open);
-  open.onclick = () => { window.hush?.(); pick.hidden = false; ROBOTS.forEach(preload); }; // يبدأ التحميل قبل ما تختار
+  open.onclick = () => { window.hush?.(); pick.hidden = false; ROBOTS.forEach(r => { preload(r); ready(r); }); }; // يبدأ التحميل قبل ما تختار
   pick.querySelector('[data-x]').onclick = () => pick.hidden = true;
 
   for (const r of ROBOTS) {
@@ -60,6 +60,19 @@
   let call = null; // كل ما يخص المكالمة الحالية
   const files = {};
   let modules = null;
+  const spare = {}; // مفتاح مكالمة جاهز قبل ما تضغط
+
+  function ready(r) {
+    if (spare[r.id] && Date.now() - spare[r.id].at < 20 * 60000) return;
+    const item = spare[r.id] = { at: Date.now() };
+    item.data = request({ robot: r.id, model: 0 }, AbortSignal.timeout(15000)).then(res => res.json())
+      .catch(() => { if (spare[r.id] === item) delete spare[r.id]; return null; });
+  }
+  // أول ما يفتح الموقع ويسجل دخوله، نجهز المكالمة بالخلفية
+  setTimeout(async () => {
+    const { data } = await db.auth.getSession().catch(() => ({ data: {} }));
+    if (data?.session) ROBOTS.forEach(r => { ready(r); preload(r); });
+  }, 3000);
 
   // يحمل المكتبة والمجسم والخلفية والترحيب مرة وحدة
   function preload(r) {
@@ -145,7 +158,7 @@
     });
     try {
       // الاتصال يجهز وقت الرنين، عشان يرد على طول
-      await Promise.all([connect(c), Promise.race([face, sleep(8000)])]);
+      await Promise.all([connect(c), Promise.race([face, sleep(2500)])]);
     } catch (e) {
       c.stopRing();
       if (c === call) { state('ما قدرت أتصل'); el('vcText').textContent = e.message; }
@@ -165,6 +178,7 @@
     c.stopRing?.();
     c.abort.abort();
     c.ws?.close();
+    setTimeout(() => ready(c.robot), 500); // نجهز المكالمة الجاية
     c.stream?.getTracks().forEach(t => t.stop());
     cancelAnimationFrame(c.frame);
     c.dispose?.();
@@ -188,12 +202,18 @@
   async function connect(c) {
     const problems = [];
     for (const model of [0, 1, 2]) {
-      state('1/2 أجيب مفتاح المكالمة…');
-      const res = await within(request({ robot: c.robot.id, model, handle: c.handle }, c.abort.signal), 15000, 'دالة voice404 ما ردت خلال 15 ثانية، شيّك على Logs حقتها');
-      const { token, setup, error } = await within(res.json(), 5000, 'رد voice404 ما اكتمل');
+      let data = null;
+      if (!model && !c.handle && spare[c.robot.id]) {
+        const item = spare[c.robot.id]; delete spare[c.robot.id]; // المفتاح يستخدم مرة وحدة
+        if (Date.now() - item.at < 20 * 60000) data = await within(item.data, 15000, 'voice404 ما ردت').catch(() => null);
+      }
+      if (!data?.token) {
+        const res = await within(request({ robot: c.robot.id, model, handle: c.handle }, c.abort.signal), 15000, 'دالة voice404 ما ردت خلال 15 ثانية، شيّك على Logs حقتها');
+        data = await within(res.json(), 5000, 'رد voice404 ما اكتمل');
+      }
+      const { token, setup, error } = data;
       if (!token) throw new Error(error || 'حدّث دالة voice404 في Supabase');
       if (c !== call) return;
-      state('2/2 أتصل بـ Gemini…');
       try { return await dial(c, token, setup); }
       catch (e) { problems.push(setup.model.replace('models/', '') + ': ' + e.message); console.error(e); }
     }
@@ -295,44 +315,52 @@
     c.mic = [src, node];
   }
 
-  /* ---------- الوجه ---------- */
+  /* ---------- الوجه والجسم ---------- */
   const MOODS = {
     neutral: { mouthSmileLeft: .12, mouthSmileRight: .12 },
-    happy: { mouthSmileLeft: .55, mouthSmileRight: .55, cheekSquintLeft: .35, cheekSquintRight: .35, eyeSquintLeft: .2, eyeSquintRight: .2 },
+    happy: { mouthSmileLeft: .4, mouthSmileRight: .4, cheekSquintLeft: .25, cheekSquintRight: .25, eyeSquintLeft: .12, eyeSquintRight: .12 },
     sad: { mouthFrownLeft: .4, mouthFrownRight: .4, browInnerUp: .55 },
     surprised: { browInnerUp: .6, browOuterUpLeft: .5, browOuterUpRight: .5, eyeWideLeft: .45, eyeWideRight: .45 },
     serious: { browDownLeft: .35, browDownRight: .35, mouthPressLeft: .2, mouthPressRight: .2 },
+  };
+  // مكان الكف لكل يد: [لبرا، تحت الرأس، لقدام] بالمتر. null = اليد مرتاحة
+  const GESTURES = {
+    rest: [null, null],
+    right: [null, [.17, -.38, .27]],
+    left: [[.17, -.38, .27], null],
+    both: [[.2, -.42, .25], [.2, -.42, .25]],
+    point: [null, [.13, -.29, .3]],
+    chest: [null, [.02, -.34, .17]],
   };
 
   async function avatar(c) {
     const [THREE, { GLTFLoader }, { DecalGeometry }, { RGBELoader }] = await modules;
     const model = await files[c.robot.model];
-    if (!model) { delete files[c.robot.model]; throw new Error('model'); }
+    if (!model) { delete files[c.robot.model]; throw new Error('ملف man.glb ما تحمل'); }
     const gltf = await new GLTFLoader().loadAsync(model);
     if (c !== call) return;
+    const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     canvas.addEventListener('webglcontextlost', () => {
-      if (c === call) el('vcText').textContent = 'الجوال ما قدر يعرض المجسم ثلاثي الأبعاد';
+      if (c === call) el('vcText').textContent = 'الجهاز ما قدر يعرض المجسم ثلاثي الأبعاد';
     });
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(26, 1, .05, 50);
     const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environmentIntensity = .55;
-    const sun = new THREE.DirectionalLight(0xfff1e0, 1.6); sun.position.set(1, 2, 2); scene.add(sun);
-    const rim = new THREE.DirectionalLight(0x9ec5ff, 1.2); rim.position.set(-2, 2, -1); scene.add(rim);
+    const sun = new THREE.DirectionalLight(0xfff1e0, .9); sun.position.set(1.2, 1.6, 2); scene.add(sun);
+    const rim = new THREE.DirectionalLight(0x9ec5ff, .9); rim.position.set(-2, 2, -1); scene.add(rim);
     scene.add(gltf.scene);
 
-    // خلفية غرفة حقيقية مصورة 360 درجة، وتنور الوجه بإضاءتها
+    // خلفية غرفة حقيقية مصورة 360 درجة
     let bg = await new RGBELoader().loadAsync(await files[c.robot.bg]).catch(() => null);
     if (bg) {
       bg.mapping = THREE.EquirectangularReflectionMapping;
       scene.environment = pmrem.fromEquirectangular(bg).texture;
-      scene.environmentIntensity = .65;
-      scene.backgroundBlurriness = .025; // تمويه خفيف مثل كاميرا الجوال
-      scene.backgroundIntensity = .5;
-      sun.intensity = .8;
+      scene.environmentIntensity = .45;
+      scene.backgroundBlurriness = .025;
+      scene.backgroundIntensity = .45;
     } else { bg = new THREE.CanvasTexture(room()); bg.colorSpace = THREE.SRGBColorSpace; }
     scene.background = bg;
 
@@ -342,133 +370,292 @@
       if (o.isBone) bones[o.name] = o;
       o.frustumCulled = false;
     });
-    // ينزل الذراعين من وضعية T
-    for (const [name, side] of [['LeftArm', 1], ['RightArm', -1]]) {
-      const arm = bones[name], next = arm?.children.find(x => x.isBone);
-      if (!next) continue;
-      gltf.scene.updateMatrixWorld(true);
-      const a = arm.getWorldPosition(new THREE.Vector3()), b = next.getWorldPosition(new THREE.Vector3());
-      const turn = new THREE.Quaternion().setFromUnitVectors(b.sub(a).normalize(), new THREE.Vector3(.25 * side, -1, 0).normalize());
-      const world = turn.multiply(arm.getWorldQuaternion(new THREE.Quaternion()));
-      arm.quaternion.copy(arm.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world));
-    }
+
+    // يوجه العظمة بحيث ابنها يصير في اتجاه معين
+    const aim = (bone, child, direction, amount = 1) => {
+      bone.updateWorldMatrix(true, true);
+      const from = child.getWorldPosition(v()).sub(bone.getWorldPosition(v())).normalize();
+      const world = new THREE.Quaternion().setFromUnitVectors(from, direction.clone().normalize())
+        .multiply(bone.getWorldQuaternion(new THREE.Quaternion()));
+      const local = bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world);
+      bone.quaternion.slerp(local, amount);
+    };
     gltf.scene.updateMatrixWorld(true);
-    const head = bones.Head.getWorldPosition(new THREE.Vector3());
-    const rest = bones.Head.rotation.clone();
+    const head = bones.Head.getWorldPosition(v());
+    const headRest = bones.Head.rotation.clone();
+
+    const arms = [['Left', 1], ['Right', -1]].map(([name, side]) => {
+      const upper = bones[name + 'Arm'], fore = bones[name + 'ForeArm'], hand = bones[name + 'Hand'];
+      const s = upper.getWorldPosition(v()), e = fore.getWorldPosition(v()), h = hand.getWorldPosition(v());
+      const arm = { upper, fore, hand, side, l1: s.distanceTo(e), l2: e.distanceTo(h) };
+      // وضعية الراحة: الذراع نازلة
+      aim(upper, fore, v(.2 * side, -1, .02)); aim(fore, hand, v(.1 * side, -1, .12));
+      arm.rest = hand.getWorldPosition(v());
+      arm.target = arm.rest.clone(); arm.speed = v(); arm.lift = 0;
+      arm.handRest = hand.quaternion.clone(); arm.upperRest = upper.quaternion.clone(); arm.foreRest = fore.quaternion.clone();
+      return arm;
+    });
+    // أصابع مرتخية
+    for (const name in bones) {
+      if (/Hand(Index|Middle|Ring|Pinky)[123]$/.test(name)) bones[name].rotateX(.22);
+    }
+
+    // يحسب الكتف والكوع عشان الكف يوصل للمكان المطلوب
+    const reach = arm => {
+      arm.upper.quaternion.copy(arm.upperRest); arm.fore.quaternion.copy(arm.foreRest); arm.hand.quaternion.copy(arm.handRest);
+      if (arm.lift < .01) return;
+      arm.upper.updateWorldMatrix(true, true);
+      const s = arm.upper.getWorldPosition(v()), to = arm.target.clone().sub(s);
+      const d = THREE.MathUtils.clamp(to.length(), Math.abs(arm.l1 - arm.l2) + .01, arm.l1 + arm.l2 - .005);
+      to.normalize();
+      const along = (arm.l1 ** 2 - arm.l2 ** 2 + d * d) / (2 * d);
+      const out = Math.sqrt(Math.max(0, arm.l1 ** 2 - along ** 2));
+      const pole = v(arm.side * .8, -1, -.25).projectOnPlane(to).normalize(); // الكوع لتحت ولبرا
+      const elbow = s.clone().addScaledVector(to, along).addScaledVector(pole, out);
+      aim(arm.upper, arm.fore, elbow.clone().sub(s));
+      arm.upper.updateWorldMatrix(true, true);
+      aim(arm.fore, arm.hand, s.clone().addScaledVector(to, d).sub(arm.fore.getWorldPosition(v())));
+      arm.hand.rotateY(-arm.side * 1.15 * arm.lift); // الكف ينفتح لفوق وهو يشرح
+    };
 
     const shirt = gltf.scene.getObjectByName('outfit_top');
-    if (shirt) thobe(THREE, DecalGeometry, scene, gltf.scene, shirt, head, c.robot.logo);
+    if (shirt) thobe(THREE, scene, gltf.scene, shirt, head, c.robot.logo);
 
     const current = {};
     const set = (name, goal, speed) => {
-      const v = current[name] = (current[name] || 0) + (goal - (current[name] || 0)) * speed;
-      for (const m of faces) { const i = m.morphTargetDictionary[name]; if (i !== undefined) m.morphTargetInfluences[i] = v; }
+      const value = current[name] = (current[name] || 0) + (goal - (current[name] || 0)) * speed;
+      for (const m of faces) { const i = m.morphTargetDictionary[name]; if (i !== undefined) m.morphTargetInfluences[i] = value; }
     };
     const names = [...new Set(Object.values(MOODS).flatMap(Object.keys))];
     let t = 0, last = performance.now(), blinkAt = 2, lookAt = 1, lx = 0, ly = 0, w = 0, h = 0;
+    let level = 0, slow = 0, nod = 0, gesture = 'rest', gestureAt = 0, wasTalking = false;
+    let spectrum;
     const draw = now => {
       if (c !== call) return;
       c.frame = requestAnimationFrame(draw);
       const dt = Math.min(.05, (now - last) / 1000); last = now; t += dt;
+      const ease = speed => 1 - Math.exp(-dt * speed);
       if (canvas.clientWidth !== w || canvas.clientHeight !== h) {
         w = canvas.clientWidth; h = canvas.clientHeight;
         renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
-        const dist = w / h < .8 ? 1.75 : 1.5;
-        camera.position.set(head.x, head.y - .02, head.z + dist);
-        camera.lookAt(head.x, head.y - .11, head.z);
       }
-      const k = 1 - Math.exp(-dt * 8);
-      for (const n of names) set(n, MOODS[c.mood]?.[n] || 0, k);
-      const open = c.measure ? c.measure() : 0;
-      c.level += (open - c.level) * (1 - Math.exp(-dt * 25));
-      set('jawOpen', c.level * .38, 1);
-      set('viseme_aa', c.level * .45, 1);
-      set('viseme_O', c.level * Math.max(0, Math.sin(t * 9)) * .5, 1);
-      set('viseme_E', c.level * Math.max(0, Math.sin(t * 7 + 2)) * .4, 1);
-      if (t > blinkAt + .16) blinkAt = t + 2 + Math.random() * 3;
+
+      /* الفم: يحلل الصوت ويختار شكل الحرف */
+      const talking = !!c.meter && isTalking(c);
+      let loud = 0, low = 0, mid = 0, high = 0;
+      if (talking) {
+        spectrum ||= new Uint8Array(c.meter.frequencyBinCount);
+        c.meter.smoothingTimeConstant = .4;
+        c.meter.getByteFrequencyData(spectrum);
+        const hz = c.audio.sampleRate / c.meter.fftSize;
+        const band = (a, b) => {
+          let sum = 0, n = 0;
+          for (let i = Math.floor(a / hz); i <= b / hz && i < spectrum.length; i++) { sum += spectrum[i]; n++; }
+          return n ? sum / n / 255 : 0;
+        };
+        low = band(150, 700); mid = band(700, 2500); high = band(3500, 8000);
+        loud = Math.min(1, Math.max(0, (Math.max(low, mid) - .2) * 1.9));
+      }
+      level += (loud - level) * ease(loud > level ? 30 : 16);
+      slow += (level - slow) * ease(3);
+      const total = low + mid + high + .001;
+      const hiss = Math.max(0, high / total - .22) * 3;
+      set('jawOpen', level * (.16 + .14 * low / total), ease(28));
+      set('viseme_aa', level * Math.min(1, mid / total * 1.4) * .6, ease(24));
+      set('viseme_O', level * Math.max(0, low / total - .45) * 2, ease(20));
+      set('viseme_E', level * Math.max(0, mid / total - .35) * 1.3, ease(22));
+      set('viseme_SS', Math.min(.7, hiss * level * 1.5), ease(30));
+      set('viseme_PP', talking && loud < .08 && slow > .2 ? .6 : 0, ease(30)); // الشفايف تنطبق بين الكلمات
+
+      /* التعابير والعيون */
+      for (const n of names) set(n, MOODS[c.mood]?.[n] || 0, ease(6));
+      const stress = Math.max(0, level - slow); // نبرة قوية: يرفع حواجبه ويهز راسه
+      set('browInnerUp', (MOODS[c.mood]?.browInnerUp || 0) + stress * .9, ease(10));
+      nod += (stress - nod) * ease(9);
+      if (t > blinkAt + .15) blinkAt = t + 1.8 + Math.random() * 3.2;
       const blink = t > blinkAt ? 1 : 0;
-      set('eyeBlinkLeft', blink, .6); set('eyeBlinkRight', blink, .6);
-      if (t > lookAt) { lookAt = t + 1 + Math.random() * 2; lx = (Math.random() - .5) * .3; ly = (Math.random() - .5) * .15; }
-      const thinking = false;
-      set('eyeLookOutLeft', Math.max(0, lx), k); set('eyeLookInRight', Math.max(0, lx), k);
-      set('eyeLookInLeft', Math.max(0, -lx), k); set('eyeLookOutRight', Math.max(0, -lx), k);
-      set('eyeLookUpLeft', thinking ? .35 : Math.max(0, ly), k); set('eyeLookUpRight', thinking ? .35 : Math.max(0, ly), k);
-      bones.Head.rotation.x = rest.x + Math.sin(t * .9) * .012 + c.level * .04;
-      bones.Head.rotation.y = rest.y + Math.sin(t * .55) * .035;
-      bones.Head.rotation.z = rest.z + Math.sin(t * .4) * .015;
-      const dist = camera.aspect < .8 ? 1.75 : 1.5, angle = Math.sin(t * .23) * .045;
-      camera.position.set(head.x + Math.sin(angle) * dist, head.y - .02, head.z + Math.cos(angle) * dist);
-      camera.lookAt(head.x, head.y - .11, head.z);
+      set('eyeBlinkLeft', blink, .65); set('eyeBlinkRight', blink, .65);
+      if (t > lookAt) { lookAt = t + .8 + Math.random() * 2.2; lx = Math.random() < .5 ? 0 : (Math.random() - .5) * .35; ly = (Math.random() - .5) * .12; }
+      set('eyeLookOutLeft', Math.max(0, lx), ease(18)); set('eyeLookInRight', Math.max(0, lx), ease(18));
+      set('eyeLookInLeft', Math.max(0, -lx), ease(18)); set('eyeLookOutRight', Math.max(0, -lx), ease(18));
+      set('eyeLookUpLeft', Math.max(0, ly), ease(18)); set('eyeLookUpRight', Math.max(0, ly), ease(18));
+
+      /* اليدين: حركة تتغير مع الكلام */
+      if (talking && (!wasTalking || t > gestureAt)) {
+        const greeting = /السلام|هلا|حياك|مرحبا|أبشر|ابشر/.test(c.caption);
+        const choices = ['right', 'left', 'both', 'point', 'rest'].filter(x => x !== gesture);
+        gesture = !wasTalking && greeting ? 'chest' : choices[Math.floor(Math.random() * choices.length)];
+        gestureAt = t + 1.4 + Math.random() * 1.6;
+      }
+      if (!talking && t > gestureAt - .8) gesture = 'rest';
+      wasTalking = talking;
+      arms.forEach((arm, i) => {
+        const goal = GESTURES[gesture][i];
+        const to = goal ? v(head.x + arm.side * goal[0], head.y + goal[1] + nod * .08, head.z + goal[2]) : arm.rest;
+        // نابض ناعم: يتسارع ويهدى مثل اليد الحقيقية
+        arm.speed.addScaledVector(to.clone().sub(arm.target), 38 * dt).multiplyScalar(Math.exp(-10.5 * dt));
+        arm.target.addScaledVector(arm.speed, dt);
+        arm.lift += ((goal ? 1 : 0) - arm.lift) * ease(4.5);
+        reach(arm);
+      });
+
+      bones.Head.rotation.x = headRest.x + Math.sin(t * .9) * .012 + nod * .22;
+      bones.Head.rotation.y = headRest.y + Math.sin(t * .55) * .035 + Math.sin(t * 2.1) * slow * .05;
+      bones.Head.rotation.z = headRest.z + Math.sin(t * .4) * .015 + Math.sin(t * 1.3) * slow * .035;
+
+      const dist = camera.aspect < .8 ? 2.1 : 1.85, angle = Math.sin(t * .23) * .035;
+      camera.position.set(head.x + Math.sin(angle) * dist, head.y - .06, head.z + Math.cos(angle) * dist);
+      camera.lookAt(head.x, head.y - .2, head.z);
       scene.backgroundRotation.y = c.robot.turn || 0;
       renderer.render(scene, camera);
     };
     c.dispose = () => {
-      scene.traverse(o => { o.geometry?.dispose(); [].concat(o.material || []).forEach(m => { Object.values(m).forEach(v => v?.isTexture && v.dispose()); m.dispose(); }); });
+      scene.traverse(o => { o.geometry?.dispose(); [].concat(o.material || []).forEach(m => { Object.values(m).forEach(x => x?.isTexture && x.dispose()); m.dispose(); }); });
       bg.dispose(); pmrem.dispose(); renderer.dispose(); renderer.forceContextLoss();
     };
     c.frame = requestAnimationFrame(draw);
   }
 
-  // يحول القميص لثوب أبيض: ياقة، وأزرار، وشعار صغير على الصدر
-  function thobe(THREE, DecalGeometry, scene, root, shirt, head, logo) {
-    const m = shirt.material;
-    m.map = null; m.color.set('#e9e7e1'); m.roughness = .85; m.metalness = 0; m.needsUpdate = true;
-    const ray = new THREE.Raycaster(), v = (x, y, z) => new THREE.Vector3(x, y, z);
+  // نسيج القماش: خيوط متقاطعة ناعمة
+  function weave(size) {
+    const k = document.createElement('canvas'); k.width = k.height = size;
+    const g = k.getContext('2d');
+    g.fillStyle = '#d6d2c8'; g.fillRect(0, 0, size, size);
+    for (let i = 0; i < size; i += 2) {
+      g.fillStyle = `rgba(120,112,96,${.05 + Math.random() * .07})`; g.fillRect(i, 0, 1, size);
+      g.fillStyle = `rgba(255,255,255,${.08 + Math.random() * .1})`; g.fillRect(0, i, size, 1);
+    }
+    return k;
+  }
+
+  // ثوب أبيض: قماش منسوج، ياقة واقفة، جيزور بأزرار، وشعار مطرز داخل القماش
+  function thobe(THREE, scene, root, shirt, head, logo) {
+    const v = (x, y, z) => new THREE.Vector3(x, y, z);
+    const ray = new THREE.Raycaster();
     const front = (x, y, what) => { ray.set(v(x, y, head.z + 1), v(0, 0, -1)); return ray.intersectObjects(what, true)[0]; };
-    // أسفل فتحة الرقبة: أول ارتفاع نلقى فيه القماش بالنص
+    const texture = canvas => {
+      const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace; map.flipY = false; map.anisotropy = 8;
+      return map;
+    };
+
     let low = head.y - .08;
     while (low > head.y - .4 && front(head.x, low, [root])?.object !== shirt) low -= .005;
     const top = new THREE.Box3().setFromObject(shirt, true).max.y + .012;
+    const chest = logo && front(head.x + .085, head.y - .27, [shirt]);
 
-    // ياقة مقفلة تلف على الرقبة وتغطي الفتحة
-    const around = 96, down = 24, points = [], index = [], cz = head.z - .01;
-    for (let j = 0; j <= down; j++) for (let i = 0; i <= around; i++) {
-      const a = i / around * Math.PI * 2, f = Math.max(0, Math.cos(a)) ** 3;
-      const bottom = top - .035 - Math.max(0, top - .035 - (low - .03)) * f;
-      const y = top + (bottom - top) * j / down, dir = v(Math.sin(a), 0, Math.cos(a));
-      ray.set(v(head.x, y, cz).addScaledVector(dir, .4), dir.clone().negate());
-      const hit = ray.intersectObject(root, true).find(h => Math.hypot(h.point.x - head.x, h.point.z - cz) < .14);
-      const r = (hit ? Math.hypot(hit.point.x - head.x, hit.point.z - cz) : .065) + .0075;
-      points.push(head.x + dir.x * r, y, cz + dir.z * r);
+    const size = 2048, fabric = weave(size), g = fabric.getContext('2d');
+    if (chest?.uv) {
+      // نعرف اتجاه القماش عند الصدر، عشان التطريز يطلع معدول على الجسم
+      const { a, b, c: third } = chest.face, uv = shirt.geometry.attributes.uv;
+      const [p0, p1, p2] = [a, b, third].map(i => shirt.localToWorld(shirt.getVertexPosition(i, v(0, 0, 0))));
+      const [t0, t1, t2] = [a, b, third].map(i => [uv.getX(i) * size, uv.getY(i) * size]);
+      const x1 = p1.x - p0.x, y1 = p0.y - p1.y, x2 = p2.x - p0.x, y2 = p0.y - p2.y, det = x1 * y2 - x2 * y1;
+      const m = k => [((t1[k] - t0[k]) * y2 - (t2[k] - t0[k]) * y1) / det, ((t2[k] - t0[k]) * x1 - (t1[k] - t0[k]) * x2) / det];
+      const [ux, uy] = m(0), [wx, wy] = m(1);
+      const unit = .000135; // حجم الجيب والتطريز
+      g.save();
+      g.setTransform(ux * unit, wx * unit, uy * unit, wy * unit, chest.uv.x * size, chest.uv.y * size);
+      // جيب بخياطة
+      g.strokeStyle = 'rgba(110,104,90,.6)'; g.lineWidth = 9; g.setLineDash([28, 18]);
+      g.beginPath(); g.moveTo(-390, -270); g.lineTo(-390, 270); g.quadraticCurveTo(0, 420, 390, 270); g.lineTo(390, -270); g.stroke();
+      g.setLineDash([]); g.beginPath(); g.moveTo(-390, -270); g.lineTo(390, -270); g.stroke();
+      // تطريز: ظل، ثم خيوط مائلة داخل الحروف
+      const stitched = document.createElement('canvas'); stitched.width = 640; stitched.height = 280;
+      const s = stitched.getContext('2d');
+      s.font = '900 230px Arial, sans-serif'; s.textAlign = 'center'; s.textBaseline = 'middle';
+      s.fillStyle = '#12704b'; s.fillText(logo, 320, 150);
+      s.globalCompositeOperation = 'source-atop';
+      for (let x = -300; x < 700; x += 11) {
+        s.lineWidth = 4;
+        s.strokeStyle = 'rgba(150,235,190,.45)'; s.beginPath(); s.moveTo(x, 280); s.lineTo(x + 150, 0); s.stroke();
+        s.strokeStyle = 'rgba(0,30,18,.4)'; s.beginPath(); s.moveTo(x + 5, 280); s.lineTo(x + 155, 0); s.stroke();
+      }
+      g.shadowColor = 'rgba(40,35,20,.6)'; g.shadowBlur = 5; g.shadowOffsetY = 6;
+      g.drawImage(stitched, -320, -140, 640, 280);
+      g.restore();
     }
+    const cloth = shirt.material = new THREE.MeshStandardMaterial({
+      map: texture(fabric), roughness: .92, metalness: 0,
+      normalMap: shirt.material.normalMap, normalScale: shirt.material.normalScale,
+    });
+
+    // الياقة: تغطي فتحة الرقبة بنفس القماش
+    const around = 96, down = 24, cz = head.z - .01, rows = [];
+    for (let j = 0; j <= down; j++) {
+      const radius = [], heights = [];
+      for (let i = 0; i < around; i++) {
+        const a = i / around * Math.PI * 2, f = Math.max(0, Math.cos(a)) ** 3;
+        const bottom = top - .035 - Math.max(0, top - .035 - (low - .03)) * f;
+        const y = top + (bottom - top) * j / down, dir = v(Math.sin(a), 0, Math.cos(a));
+        ray.set(v(head.x, y, cz).addScaledVector(dir, .4), dir.clone().negate());
+        const hit = ray.intersectObject(root, true).find(x => Math.hypot(x.point.x - head.x, x.point.z - cz) < .13);
+        radius.push((hit ? Math.hypot(hit.point.x - head.x, hit.point.z - cz) : .065) + .0065);
+        heights.push(y);
+      }
+      // تنعيم الحواف
+      for (let pass = 0; pass < 4; pass++) {
+        const before = [...radius];
+        for (let i = 0; i < around; i++) radius[i] = Math.max(before[i] - .002, (before[(i + around - 1) % around] + before[i] * 2 + before[(i + 1) % around]) / 4);
+      }
+      rows.push({ radius, heights });
+    }
+    const points = [], uvs = [], index = [];
+    rows.forEach(({ radius, heights }, j) => {
+      for (let i = 0; i <= around; i++) {
+        const a = i / around * Math.PI * 2, r = radius[i % around];
+        points.push(head.x + Math.sin(a) * r, heights[i % around], cz + Math.cos(a) * r);
+        uvs.push(i / around * .5, j / down * .08);
+      }
+    });
     for (let j = 0; j < down; j++) for (let i = 0; i < around; i++) {
       const a = j * (around + 1) + i, b = a + around + 1;
       index.push(a, b, a + 1, b, b + 1, a + 1);
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3)); g.setIndex(index); g.computeVertexNormals();
-    const cloth = new THREE.MeshStandardMaterial({ color: m.color, roughness: .85, side: THREE.DoubleSide });
-    scene.add(new THREE.Mesh(g, cloth));
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(index); geometry.computeVertexNormals();
+    const plain = new THREE.MeshStandardMaterial({ map: texture(weave(1024)), roughness: .92, side: THREE.DoubleSide });
+    scene.add(new THREE.Mesh(geometry, plain));
 
-    const seam = new THREE.MeshStandardMaterial({ color: '#b9b6ae', roughness: .6 });
-    const edge = []; for (let i = 0; i < around; i++) edge.push(v(...points.slice(i * 3, i * 3 + 3)));
-    scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge, true), 128, .0025, 8, true), seam));
+    const ring = offset => new THREE.CatmullRomCurve3(rows[0].radius.map((r, i) => {
+      const a = i / around * Math.PI * 2;
+      return v(head.x + Math.sin(a) * (r + .0008), top - offset, cz + Math.cos(a) * (r + .0008));
+    }), true);
+    const seam = new THREE.MeshStandardMaterial({ color: '#c4c0b5', roughness: .8 });
+    for (const [offset, thick] of [[0, .0022], [.017, .0009]]) {
+      scene.add(new THREE.Mesh(new THREE.TubeGeometry(ring(offset), 160, thick, 8, true), seam));
+    }
 
-    // الجيب المركزي بالأزرار
+    // الجيزور: شريط قماش مسطح فيه أزرار
     scene.updateMatrixWorld(true);
-    const all = scene.children.filter(o => o.isMesh || o === root), line = [];
-    for (let y = top - .05; y > low - .17; y -= .012) {
-      const hit = front(head.x, y, all);
-      if (hit) line.push(v(head.x, y, hit.point.z + .0015));
+    const line = [];
+    for (let y = top - .025; y > low - .19; y -= .008) {
+      const hit = front(head.x, y, [...scene.children]);
+      if (hit) line.push(v(head.x, y, hit.point.z + .0016));
     }
-    if (line.length > 2) {
-      scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line), 64, .0012, 6), seam));
-      for (let i = 2; i < line.length; i += 4) {
-        const b = new THREE.Mesh(new THREE.SphereGeometry(.0048, 16, 12), seam);
-        b.position.copy(line[i]); b.position.z += .001; b.scale.z = .5; scene.add(b);
-      }
+    if (line.length < 3) return;
+    const strip = [], stripUv = [], stripIndex = [];
+    line.forEach((p, i) => {
+      strip.push(p.x - .011, p.y, p.z, p.x + .011, p.y, p.z);
+      stripUv.push(0, i / line.length * .2, .02, i / line.length * .2);
+      if (i) { const n = i * 2; stripIndex.push(n - 2, n, n - 1, n, n + 1, n - 1); }
+    });
+    const band = new THREE.BufferGeometry();
+    band.setAttribute('position', new THREE.Float32BufferAttribute(strip, 3));
+    band.setAttribute('uv', new THREE.Float32BufferAttribute(stripUv, 2));
+    band.setIndex(stripIndex); band.computeVertexNormals();
+    scene.add(new THREE.Mesh(band, plain));
+    for (const side of [-.011, .011]) {
+      const edge = new THREE.CatmullRomCurve3(line.map(p => v(p.x + side, p.y, p.z + .0004)));
+      scene.add(new THREE.Mesh(new THREE.TubeGeometry(edge, 80, .0007, 6), seam));
     }
-
-    const hit = logo && front(head.x + .085, head.y - .27, [shirt]);
-    if (!hit) return;
-    const k = document.createElement('canvas'); k.width = 512; k.height = 256;
-    const t = k.getContext('2d');
-    t.font = '900 190px Arial, sans-serif'; t.textAlign = 'center'; t.textBaseline = 'middle';
-    t.fillStyle = '#0d6b47'; t.fillText(logo, 256, 134);
-    const map = new THREE.CanvasTexture(k); map.colorSpace = THREE.SRGBColorSpace;
-    scene.add(new THREE.Mesh(
-      new DecalGeometry(hit.object, hit.point, new THREE.Euler(), v(.075, .0375, .1)),
-      new THREE.MeshStandardMaterial({ map, transparent: true, roughness: .8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })));
+    const pearl = new THREE.MeshStandardMaterial({ color: '#e9e6de', roughness: .25, metalness: .15 });
+    for (let i = 2; i < line.length; i += 6) {
+      const button = new THREE.Mesh(new THREE.CylinderGeometry(.0048, .0048, .0022, 20), pearl);
+      button.rotation.x = Math.PI / 2; button.position.copy(line[i]); button.position.z += .0015;
+      scene.add(button);
+    }
   }
 
   // خلفية احتياطية: مكتب بإضاءة دافية ومموهة (ضع man-bg.jpg لصورة حقيقية)
