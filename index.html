@@ -616,10 +616,6 @@ async function send() {
       else msg('البحث ما اشتغل، هذا رد بدون مصادر');
     }
     const sent = withStyle(history).map(m => ({ ...m }));
-    const past = chats.filter(c => c !== cur && c.turns?.length).slice(0, 6)
-      .map(c => c.turns.slice(0, 3).map(t => String(t[0]).split(']\n').pop().slice(0, 90)).join(' / '))
-      .join(' | ').replace(/[\]\n]/g, ' ');
-    if (past) sent.at(-1).content = '[للعلم فقط، أسئلة المستخدم في محادثات سابقة: ' + past + ']\n' + sent.at(-1).content;
     if (/وصف[ةه]|طبخ|جدول|مقارن/.test(text)) sent.at(-1).content += '\n(اعرض المكونات أو البيانات في جدول markdown)';
     res ||= await fetch(`${URL_DB}/functions/v1/${light ? 'ai404' : team.length ? 'agent404' : 'call404'}`, {
       method: 'POST', signal: stop.signal,
@@ -648,7 +644,7 @@ async function send() {
     if (!reply) throw new Error('رد فاضي');
   } catch (e) {
     if (id !== chatId) return;
-    if (!stop.byUser) msg(e.name === 'AbortError' ? 'ما وصل رد، جرب مرة ثانية' : /429/.test(e.message) ? 'خلصت حصة الذكاء الحين، جرب بعدين' : e.message);
+    if (!stop.byUser) msg(e.name === 'AbortError' ? 'ما وصل رد، جرب مرة ثانية' : /429/.test(e.message) ? 'خلصت توكناتك اليوم، تتجدد الساعة 12 بالليل' : e.message);
   }
   clearTimeout(timer);
   if (id !== chatId) return;
@@ -1507,7 +1503,7 @@ function levels(){const keys=Object.keys(LV),at=Math.max(0,keys.indexOf(uid?S().
   bar.querySelectorAll('.lvs span').forEach((x,i)=>x.onclick=()=>{range.value=i;keep()});paint()}
 const plus=el('button','sq','+');plus.type='button';plus.ariaLabel=plus.title='المستويات';plus.style.fontSize='24px';
 $('text').before(plus);document.body.append(bar);bar.hidden=true;
-plus.onclick=e=>{e.stopPropagation();levels();const r=plus.getBoundingClientRect();bar.style.bottom=(innerHeight-r.top+8)+'px';bar.style.left=Math.max(8,Math.min(innerWidth-328,r.left-150))+'px';bar.hidden=!bar.hidden};
+plus.onclick=e=>{e.stopPropagation();levels();const r=document.querySelector('footer').getBoundingClientRect();bar.style.bottom=(innerHeight-r.top+6)+'px';bar.style.left=r.left+'px';bar.style.width=r.width+'px';bar.hidden=!bar.hidden};
 let inside=false;document.addEventListener('pointerdown',e=>inside=bar.contains(e.target),true);
 document.addEventListener('click',e=>{if(!bar.contains(e.target)&&!inside)bar.hidden=true;inside=false});bar.addEventListener('click',e=>{if(e.target.closest('button'))bar.hidden=true});
 document.head.insertAdjacentHTML('beforeend',`<style>
@@ -1782,8 +1778,7 @@ addEventListener('message', async e => {
   });
 
   /* الطور الخرافي: 12 جولة وصور داخل إطار لابتوب */
-  const ROUNDS = 25, BUDGET = 8 * 60000;
-  const lost = (a, b) => [...new Set(a.match(/\bid=["'][\w-]+["']|function\s+\w+|<(section|nav|form)\b/g) || [])].filter(x => !b.includes(x));
+  const ROUNDS = 25;
   const FOCUS = ['ترتيب الأقسام ووضوح المحتوى', 'الهوية البصرية: الألوان والخطوط', 'المنيو أو المنتجات والأسعار', 'الطلب والسلة والتواصل', 'الجوال واللمس', 'الموقع الجغرافي وساعات العمل', 'حركات ناعمة وخفيفة', 'السرعة وتخفيف الكود', 'سهولة الوصول وتباين النصوص', 'اختبار كل زر ونموذج وإصلاحه', 'لمسات نهائية ومراجعة كاملة'];
   const shoot = code => new Promise(done => {
     const f = document.createElement('iframe'), box = document.createElement('div'), shots = [];
@@ -1906,29 +1901,17 @@ addEventListener('message', async e => {
           if (fixed) { code = await photos(fixed); r = await tryPage(code); alive(); }
         }
         if (getLv() === 'max') {
-          let fails = 0, idle_ = 0;
-          const began = Date.now();
-          for (let i = 2; i <= ROUNDS && Date.now() - began < BUDGET; i++) {
+          let next = '', fails = 0;
+          for (let i = 2; i <= ROUNDS; i++) {
             try {
               step('جولة التطوير ' + i + ' من ' + ROUNDS);
-              const res = await ask('حسّن هذا الموقع. تركيز الجولة: ' + FOCUS[(i - 2) % FOCUS.length] + '. لا تعيد كتابة الملف ولا تحذف ميزة. أعط فقط كتلة ```json فيها مصفوفة تعديلات [{"find":"نص منسوخ حرفياً من الكود ويظهر مرة واحدة","replace":"النص الجديد"}]، بحد أقصى 6 تعديلات. إذا ما بقي تحسين مهم أعط [].\nوصف المشروع: ' + brief + '\n```html\n' + code + '\n```');
-              let edits;
-              try { edits = JSON.parse(res.match(/```json\s*([\s\S]*?)```/)?.[1] || res.trim()); if (!Array.isArray(edits)) throw 0; }
-              catch { if (++idle_ >= 3) break; continue; } // رد غير مفهوم: ننتقل بدون انتظار
-              if (!edits.length) break;
-              let better = code;
-              for (const { find, replace } of edits) {
-                const parts = find ? better.split(find) : [];
-                if (parts.length === 2 && typeof replace === 'string') better = parts.join(replace);
-              }
-              let used = false;
-              if (better !== code && !lost(code, better).length) {
-                better = await photos(better);
-                const test = await tryPage(better); alive();
-                if (test.errors.length <= r.errors.length) { code = better; r = test; used = true; }
-              }
-              idle_ = used ? 0 : idle_ + 1;
-              if (idle_ >= 3) break;
+              const res = await ask('طور هذا الموقع. تركيز الجولة: ' + FOCUS[(i - 2) % FOCUS.length] + (next ? '. وأيضاً: ' + next : '') + '. لا تحذف ميزة موجودة. أعط ملف ```html كامل وخفيف، وبعده كتلة ```next فيها سطر واحد: أهم تحسين ناقص.\nوصف المشروع: ' + brief + '\n```html\n' + code + '\n```');
+              next = res.match(/```next\s*([\s\S]*?)```/)?.[1]?.trim() || '';
+              let better = res.match(HTML)?.[1];
+              if (!better || !/<\/html>/i.test(better) || better.length < code.length * .7) continue;
+              better = await photos(better);
+              const test = await tryPage(better); alive();
+              if (test.errors.length <= r.errors.length) { code = better; r = test; }
               fails = 0;
             } catch (e) {
               if (id !== chatId) throw e;
@@ -1939,20 +1922,12 @@ addEventListener('message', async e => {
             }
           }
         }
-        // لا نقبل تعديل يشيل أشياء ما طلب المستخدم حذفها
-        if (old && !/احذف|امسح|شيل|وخر|من جديد/.test(q) && lost(old, code).length > 2) {
-          try {
-            const fixed = (await ask('هذا التعديل حذف أجزاء من الموقع: ' + lost(old, code).slice(0, 25).join(' , ') + '. أرجعها كلها مع إبقاء المطلوب: ' + q + '\nالأصلي:\n```html\n' + old + '\n```\nالمعدل:\n```html\n' + code + '\n```\nأعط ملف ```html كامل.')).match(HTML)?.[1];
-            code = fixed && lost(old, fixed).length <= 2 ? fixed : old;
-          } catch (e) { if (stop.signal.aborted || id !== chatId) throw e; code = old; }
-          if (code === old) msg('ما طبقت التعديل لأنه كان بيحذف أجزاء من موقعك، جرب تطلبه بشكل أوضح');
-        }
         finalCode = code;
         reply = (r.errors.length ? 'خلصت، بس التجربة لقت: ' + r.errors.join(' | ') : r.skipped ? 'خلصت. ما جربته تلقائياً على الجوال عشان ما يعلق.' : 'خلصت وجربته، وما ظهرت أخطاء تشغيل.') + '\n```html\n' + code + '\n```' + (sql ? '\n' + sql : '') + (asks ? '\n' + asks : '');
       }
     } catch (e) {
       if (id !== chatId) return;
-      if (!HTML.test(reply)) reply = stop.signal.aborted ? 'وقفت الشغل' : /429/.test(e.message) ? 'خلص حد البرمجة، يتجدد خلال ساعتين أو أقل' : 'وقف الشغل: ' + e.message;
+      if (!HTML.test(reply)) reply = stop.signal.aborted ? 'وقفت الشغل' : /429/.test(e.message) ? 'خلصت توكناتك اليوم، تتجدد الساعة 12 بالليل' : 'وقف الشغل: ' + e.message;
     }
     if (id !== chatId) return;
     render(out, reply);
@@ -1968,7 +1943,7 @@ addEventListener('message', async e => {
     if (busy) return;
     const q = $('text').value.trim(), id = chatId;
     const built = history.some(m => m.role === 'assistant' && /```html/i.test(m.content));
-    if (!pending.length && (BUILD.test(q) || (getLv() === 'max' && /(سو|ابي|أبي|ابغى|صمم).{0,30}(محل|مطعم|كوفي|شركة)/.test(q)) || (built && /كبر|صغر|لون|شيل|احذف|حط|وخر|زيد|عدل|غير|ضيف|ضف|صلح|طور|حسن|خل|ما يشتغل|خطأ|خربان/.test(q)))) return pro(q);
+    if (!pending.length && (BUILD.test(q) || (getLv() === 'max' && /(سو|ابي|أبي|ابغى|صمم).{0,30}(محل|مطعم|كوفي|شركة)/.test(q)) || (built && /عدل|غير|ضيف|ضف|صلح|طور|حسن|خل|ما يشتغل|خطأ|خربان/.test(q)))) return pro(q);
     await before();
     const last = history.at(-1);
     if (id !== chatId || busy || last?.role !== 'assistant' || !last.content.includes('PHOTO:')) return;
@@ -2785,7 +2760,7 @@ function addSources(out, list) {
 $('settings').addEventListener('click', e => { if (e.target === $('settings')) $('settings').hidden = true; });
 </script>
 <style>
-body > .lv{width:320px;max-width:calc(100vw - 16px);padding:16px;gap:12px;border:1px solid #ffffff26;background:#101816e6;color:#fff;backdrop-filter:blur(10px)}
+body > .lv{box-sizing:border-box;overflow:hidden;isolation:isolate;padding:12px 16px;gap:6px;border:1px solid #ffffff26;background:#101816;color:#fff}
 body > .lv[hidden]{display:none}
 .lv .lvt{text-align:center}.lv .lvt b{display:block;font-size:26px;color:var(--c,#2ee59d);text-shadow:0 0 18px var(--c,#2ee59d)}.lv .lvt small{opacity:.75}
 .lv input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:transparent;margin:0;touch-action:none;border:0;padding:0;box-shadow:none}
@@ -2794,24 +2769,26 @@ body > .lv[hidden]{display:none}
 .lv input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:32px;height:32px;margin-top:-10px;border-radius:50%;background:#fff;border:5px solid var(--c,#2ee59d);box-shadow:0 0 18px var(--c,#2ee59d)}
 .lv input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#fff;border:5px solid var(--c,#2ee59d)}
 .lv .lvs{display:flex;justify-content:space-between;font-size:13px}.lv .lvs span{cursor:pointer;opacity:.55;padding:4px}.lv .lvs span.on{opacity:1;font-weight:700;background:transparent;color:var(--c,#2ee59d)}
-#lvfx{position:fixed;inset:0;width:100%;height:100%;z-index:29;pointer-events:none}
+.lv > :not(#lvfx){position:relative;text-shadow:0 1px 3px #000,0 0 8px #000}
+#lvfx{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
 </style>
-<canvas id="lvfx" hidden aria-hidden="true"></canvas>
 <script>
 /* خلفية متحركة تقوى مع السحب */
 (() => {
-  const bar = document.querySelector('body > .lv'), cv = document.getElementById('lvfx'), g = cv.getContext('2d');
+  const bar = document.querySelector('body > .lv'), cv = document.createElement('canvas'), g = cv.getContext('2d');
+  cv.id = 'lvfx'; cv.setAttribute('aria-hidden', 'true');
   const colors = [[56,189,248],[46,229,157],[168,85,247],[255,176,32]];
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const dots = Array.from({length: 260}, () => ({a: Math.random() * 6.28, r: Math.random(), s: .3 + Math.random()}));
   let frame = 0, t = 0, last = 0, v = 1;
   function draw(now) {
-    if (bar.hidden) { cv.hidden = true; frame = 0; return; }
+    if (bar.hidden) { frame = 0; return; }
+    if (cv.parentNode !== bar) bar.prepend(cv); // الشريط ينبني من جديد مع كل فتح
     frame = requestAnimationFrame(draw);
     const dt = Math.min(.05, (now - last) / 1000); last = now;
     const goal = +bar.dataset.v || 0; v += (goal - v) * Math.min(1, dt * 8);
     if (!calm) t += dt * (.4 + v * v * .35);
-    const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio, 2);
+    const w = bar.clientWidth, h = bar.clientHeight, d = Math.min(devicePixelRatio, 2);
     if (cv.width !== w * d || cv.height !== h * d) { cv.width = w * d; cv.height = h * d; }
     g.setTransform(d, 0, 0, d, 0, 0);
     const i = Math.min(2, Math.floor(v)), f = v - i, c = colors[i].map((x, k) => Math.round(x + (colors[i + 1][k] - x) * f));
@@ -2819,9 +2796,8 @@ body > .lv[hidden]{display:none}
     bar.style.setProperty('--c', paint(1));
     g.globalCompositeOperation = 'source-over';
     g.clearRect(0, 0, w, h);
-    g.fillStyle = `rgba(4,8,10,${.82 + v * .04})`; g.fillRect(0, 0, w, h);
     g.globalCompositeOperation = 'lighter';
-    const cx = w / 2, cy = h * .42, size = Math.hypot(w, h) / 2;
+    const cx = w / 2, cy = h * .45, size = Math.hypot(w, h) / 2;
     const glow = g.createRadialGradient(cx, cy, 0, cx, cy, size * (.35 + v * .2));
     glow.addColorStop(0, paint(.12 + v * .09 + Math.sin(t * 3) * .03 * v)); glow.addColorStop(1, paint(0));
     g.fillStyle = glow; g.fillRect(0, 0, w, h);
@@ -2829,13 +2805,13 @@ body > .lv[hidden]{display:none}
     for (let n = 0; n < 2 + Math.round(v * 2); n++) {
       g.beginPath();
       for (let x = 0; x <= w + 12; x += 12) {
-        const y = h * .72 + n * 14 + Math.sin(x * .011 + t * 2 + n) * (14 + v * 20) + Math.sin(x * .027 - t * 3) * v * 9;
+        const y = h * .7 + n * 5 + Math.sin(x * .016 + t * 2 + n) * (5 + v * 8) + Math.sin(x * .037 - t * 3) * v * 4;
         x ? g.lineTo(x, y) : g.moveTo(x, y);
       }
       g.strokeStyle = paint(.35 - n * .03); g.lineWidth = 2; g.stroke();
     }
     // نجوم تدور حول المركز، تزيد وتسرع مع المستوى
-    const count = Math.round(30 + v * v * 25);
+    const count = Math.round(14 + v * v * 14);
     for (let n = 0; n < count && n < dots.length; n++) {
       const p = dots[n], r = ((p.r - t * .06 * p.s * v) % 1 + 1) % 1, a = p.a + t * p.s * .5 + (1 - r) * v;
       const x = cx + Math.cos(a) * r * size, y = cy + Math.sin(a) * r * size * .8;
@@ -2853,42 +2829,47 @@ body > .lv[hidden]{display:none}
       if (!calm && Math.random() < .12 * max) {
         let x = Math.random() * w, y = 0;
         g.beginPath(); g.moveTo(x, y);
-        while (y < h * .6) { x += (Math.random() - .5) * 70; y += 25 + Math.random() * 35; g.lineTo(x, y); }
+        while (y < h) { x += (Math.random() - .5) * 70; y += 12 + Math.random() * 18; g.lineTo(x, y); }
         g.strokeStyle = 'rgba(255,240,200,.8)'; g.lineWidth = 2; g.shadowColor = '#ffb020'; g.shadowBlur = 20; g.stroke(); g.shadowBlur = 0;
       }
     }
   }
   new MutationObserver(() => {
     if (bar.hidden || frame) return;
-    cv.hidden = false; v = +bar.dataset.v || 0; last = performance.now(); frame = requestAnimationFrame(draw);
+    v = +bar.dataset.v || 0; last = performance.now(); frame = requestAnimationFrame(draw);
   }).observe(bar, { attributes: true, attributeFilter: ['hidden'] });
 })();
 </script>
-<script src="calls.js?v=8"></script>
-<style>
-.coding{width:100%!important;max-width:420px;height:48px!important;padding:10px 0!important;border-radius:24px!important;background:linear-gradient(100deg,transparent 30%,#2ee59d66 50%,transparent 70%) 0 0/220% 100%,#0b7a4b14!important;animation:codebar 1.4s linear infinite}
-@keyframes codebar{from{background-position:120% 0,0 0}to{background-position:-120% 0,0 0}}
-#lvfx{display:none!important}
-#lvbar.lv[hidden]{display:none!important}
-#lvbar.lv{--c:#2ee59d;--speed:2.4s;position:static!important;transform:none!important;display:flex!important;flex:none;flex-direction:column;gap:2px;max-width:720px!important;margin:0 auto 6px;width:calc(100% - 20px)!important;align-self:center;padding:8px 14px;border-radius:18px;background:#101816;color:#fff;box-shadow:none;backdrop-filter:none}
-#lvbar[data-n="0"]{--c:#38bdf8;--speed:3.6s}#lvbar[data-n="2"]{--c:#a855f7;--speed:1.4s}#lvbar[data-n="3"]{--c:#ffb020;--speed:.7s}
-/* بار صغير بلون التطبيق وبدون خطوط */
-#lvbar.lv{max-width:340px!important;width:calc(100% - 40px)!important;padding:6px 14px 8px;gap:0;border:0!important;border-radius:16px;background:#f2f4f4;color:#14213d;box-shadow:0 4px 14px #0001}
-body.dark #lvbar.lv{background:#2c2f32;color:#ececec}
-#lvbar .lvt b{font-size:13px;color:var(--c);text-shadow:none}#lvbar .lvt small{display:none}
-#lvbar input[type=range]{height:22px;background:transparent;animation:none}
-#lvbar input[type=range]::-webkit-slider-runnable-track{height:6px;background:linear-gradient(to left,var(--c) var(--p),#8883 var(--p))}
-#lvbar input[type=range]::-moz-range-track{height:6px;background:#8883}
-#lvbar input[type=range]::-webkit-slider-thumb{width:18px;height:18px;margin-top:-6px;border-width:4px;border-color:var(--c)}
-#lvbar input[type=range]::-moz-range-thumb{width:10px;height:10px;border-width:4px;border-color:var(--c)}
-#lvbar .lvs{font-size:11px}#lvbar .lvs span{padding:1px 4px;background:none!important;border:0!important;text-decoration:none}#lvbar .lvs span.on{color:var(--c)}
-</style>
 <script>
-/* بار المستوى ثابت فوق الدردشة */
-{
-  const panel = document.querySelector('body > .lv');
-  if (panel) { panel.id = 'lvbar'; document.querySelector('footer').before(panel); }
-}
+/* التوكنز: رقم واحد لكل رسالة ترسلها، ورصيدك فوق */
+(() => {
+  const chip = document.createElement('span');
+  chip.id = 'tokens'; chip.hidden = true; chip.title = 'رصيد اليوم'; chip.setAttribute('role', 'status');
+  chip.style.cssText = 'margin-inline-start:auto;padding:6px 12px;border-radius:99px;background:#d9f5e6;color:#0b7a4b;font-weight:700;font-size:14px;white-space:nowrap';
+  document.querySelector('header').append(chip);
+  const refresh = async () => {
+    const { data, error } = await db.rpc('my_tokens');
+    if (error || data == null) return chip.hidden = true;
+    chip.hidden = false; chip.textContent = (data / 100).toFixed(2) + ' توكن';
+  };
+  let job = crypto.randomUUID(), timer = 0;
+  const next = () => { if (!busy) job = crypto.randomUUID(); };
+  document.addEventListener('click', e => { if (e.target.closest('#send')) next(); }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && e.target.id === 'text') next(); }, true);
+  const real = window.fetch;
+  window.fetch = async (url, options) => {
+    if (!/\/functions\/v1\/(call|ai|agent|fast|search)404/.test(String(url))) return real(url, options);
+    try { options = { ...options, body: JSON.stringify({ ...JSON.parse(options.body), job }) }; } catch {}
+    const res = await real(url, options);
+    // الرصيد يتحدث بعد ما يخلص الرد
+    const update = () => { clearTimeout(timer); timer = setTimeout(refresh, 600); };
+    if (res.body) res.clone().arrayBuffer().then(update, update); else update();
+    return res;
+  };
+  db.auth.onAuthStateChange(() => setTimeout(refresh, 300));
+  setTimeout(refresh, 800);
+})();
 </script>
+<script src="calls.js?v=8"></script>
 </body>
 </html>
