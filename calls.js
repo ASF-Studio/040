@@ -33,6 +33,8 @@
   .vc .round:active{transform:scale(.92)}
   #vcSelf{position:absolute;top:max(76px,env(safe-area-inset-top));left:14px;width:104px;height:140px;object-fit:cover;border-radius:16px;border:2px solid #fff8;transform:scaleX(-1);z-index:1}
   #vcSelf[hidden]{display:none}
+  .vc #vcFlip{position:absolute;top:calc(max(76px,env(safe-area-inset-top)) + 150px);left:42px;width:48px;height:48px;z-index:1;background:#000a}
+  .vc #vcFlip[hidden]{display:none}
   #vcBtn{margin-inline-start:auto}`;
   document.head.append(css);
 
@@ -43,6 +45,7 @@
   <div class="vc" id="vcCall" hidden dir="rtl" role="dialog" aria-label="مكالمة">
     <canvas></canvas>
     <video id="vcSelf" autoplay muted playsinline hidden></video>
+    <button class="round" id="vcFlip" aria-label="اقلب الكاميرا" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9a8 8 0 0114-3l2 2M20 4v4h-4M20 15a8 8 0 01-14 3l-2-2M4 20v-4h4"/></svg></button>
     <div class="top"><b id="vcName"></b><div id="vcState" role="status"></div></div>
     <div class="foot"><p id="vcText"></p><div class="row">
       <button class="round" id="vcMute" aria-label="المايك" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg></button>
@@ -229,9 +232,39 @@
     clearInterval(c.frames);
     c.video?.getTracks().forEach(t => t.stop());
     c.video = null;
-    const self = el('vcSelf'); self.srcObject = null; self.hidden = true;
+    const self = el('vcSelf'); self.srcObject = null; self.hidden = true; el('vcFlip').hidden = true;
     el('vcCam').classList.add('off'); el('vcCam').ariaPressed = 'false';
   }
+
+  // في الجوال يبدل بين الأمامية والخلفية، وإذا ما فيه إلا كاميرا وحدة يعكس الصورة
+  el('vcFlip').onclick = async () => {
+    const c = call, self = el('vcSelf');
+    if (!c?.video || c.opening) return;
+    c.opening = true;
+    try {
+      const old = c.video.getVideoTracks()[0].getSettings();
+      const cameras = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+      if (cameras.length < 2) {
+        self.style.transform = self.style.transform ? '' : 'scaleX(-1)';
+        return;
+      }
+      const at = cameras.findIndex(d => d.deviceId === old.deviceId);
+      const back = old.facingMode !== 'environment';
+      const want = matchMedia('(pointer: coarse)').matches
+        ? { facingMode: { exact: back ? 'environment' : 'user' } }
+        : { deviceId: { exact: cameras[(at + 1) % cameras.length].deviceId } };
+      c.video.getTracks().forEach(t => t.stop()); // بعض الجوالات ما تفتح ثنتين مع بعض
+      const video = await navigator.mediaDevices.getUserMedia({ video: { ...want, width: { ideal: 640 } } })
+        .catch(() => navigator.mediaDevices.getUserMedia({ video: { deviceId: old.deviceId } }));
+      if (c !== call || !c.video) return video.getTracks().forEach(t => t.stop());
+      c.video = video; self.srcObject = video;
+      self.style.transform = video.getVideoTracks()[0].getSettings().facingMode === 'environment' ? '' : 'scaleX(-1)';
+      await self.play().catch(() => {});
+    } catch (e) {
+      console.error(e);
+      if (c === call) { stopCamera(c); el('vcText').textContent = 'ما قدرت أقلب الكاميرا، افتحها مرة ثانية'; }
+    } finally { c.opening = false; }
+  };
 
   el('vcCam').onclick = async () => {
     const c = call;
@@ -242,7 +275,8 @@
       const video = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 } } });
       if (c !== call) return video.getTracks().forEach(t => t.stop());
       c.video = video;
-      const self = el('vcSelf'); self.srcObject = video; self.hidden = false;
+      const self = el('vcSelf'); self.srcObject = video; self.hidden = false; el('vcFlip').hidden = false;
+      self.style.transform = 'scaleX(-1)'; // الأمامية مثل المراية
       el('vcCam').classList.remove('off'); el('vcCam').ariaPressed = 'true';
       await self.play().catch(() => {});
       const shot = document.createElement('canvas');
@@ -347,7 +381,7 @@
     for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768;
     const source = c.audio.createBufferSource();
     source.buffer = buffer; source.connect(c.meter);
-    c.at = Math.max(c.at, c.audio.currentTime + .02);
+    c.at = Math.max(c.at, c.audio.currentTime + .04);
     source.start(c.at); c.at += buffer.duration;
     c.playing.push(source);
     source.onended = () => c.playing.splice(c.playing.indexOf(source), 1);
@@ -366,9 +400,9 @@
 
   /* ---------- المايك: يرسل صوتك أول بأول ---------- */
   function listen(c) {
-    const src = c.audio.createMediaStreamSource(c.stream), node = c.audio.createScriptProcessor(512, 1, 1);
+    const src = c.audio.createMediaStreamSource(c.stream), node = c.audio.createScriptProcessor(1024, 1, 1);
     const ratio = c.audio.sampleRate / 16000;
-    let shown = '', heardAt = 0, noise = .004;
+    let shown = '', heardAt = 0, asked = 0;
     node.onaudioprocess = e => {
       if (c !== call || c.ws?.readyState !== 1) return;
       const data = e.inputBuffer.getChannelData(0), talking = isTalking(c);
@@ -381,16 +415,14 @@
         const v = silent ? 0 : Math.max(-1, Math.min(1, sum / (to - from)));
         energy += v * v; pcm[i] = v * 32767;
       }
-      // بعد ما تسكت نرسل سكوت صافي، عشان الضجيج ما يأخر رده
-      const rms = Math.sqrt(energy / pcm.length), quiet = performance.now() - heardAt;
-      if (rms > Math.max(.012, noise * 3)) heardAt = performance.now();
-      else {
-        if (quiet > 1500) noise = noise * .95 + rms * .05;
-        else if (quiet > 180) pcm.fill(0);
-      }
+      if (Math.sqrt(energy / pcm.length) > .02) heardAt = performance.now();
       send(c, { realtimeInput: { audio: { data: btoa(String.fromCharCode(...new Uint8Array(pcm.buffer))), mimeType: 'audio/pcm;rate=16000' } } });
       const now = talking ? 'يتكلم…' : c.muted ? 'المايك مكتوم' : performance.now() - heardAt < 600 ? 'أسمع صوتك…' : 'أسمعك…';
       if (now !== shown) state(shown = now);
+      // تكلمت وسكت 8 ثواني وما جا أي رد: نقولها على الشاشة
+      if (talking) asked = 0;
+      else if (now === 'أسمع صوتك…') asked = performance.now();
+      else if (asked && performance.now() - asked > 8000) { asked = 0; el('vcText').textContent = 'سمعتك بس Gemini ما رد، أنهِ المكالمة واتصل مرة ثانية'; }
     };
     src.connect(node); node.connect(c.audio.destination);
     c.mic = [src, node];
