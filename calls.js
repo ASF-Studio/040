@@ -42,7 +42,7 @@
 
   document.body.insertAdjacentHTML('beforeend', `
   <div class="vc" id="vcPick" hidden dir="rtl" role="dialog" aria-label="اختر من تكلم">
-    <h2>مين تبي تكلم؟</h2><div class="list"></div><small>المجسم: Avatar SDK (للاستخدام غير التجاري)</small><button class="btn" data-x>إلغاء</button>
+    <h2>مين تبي تكلم؟</h2><div class="list"></div><button class="btn" data-x>إلغاء</button>
   </div>
   <div class="vc" id="vcCall" hidden dir="rtl" role="dialog" aria-label="مكالمة">
     <canvas></canvas>
@@ -761,7 +761,28 @@
     line.forEach((p, i) => {
       strip.push(p.x - .011, p.y, p.z, p.x + .011, p.y, p.z);
       stripUv.push(0, i / line.length * .2, .02, i / line.length * .2);
-      if (i) { const n = i * 2; stripIndex.push(n - 2, n, n - 1, n, n + 1, n - 1); }ئ
+      if (i) { const n = i * 2; stripIndex.push(n - 2, n, n - 1, n, n + 1, n - 1); }
+    });
+    const band = new THREE.BufferGeometry();
+    band.setAttribute('position', new THREE.Float32BufferAttribute(strip, 3));
+    band.setAttribute('uv', new THREE.Float32BufferAttribute(stripUv, 2));
+    band.setIndex(stripIndex); band.computeVertexNormals();
+    scene.add(new THREE.Mesh(band, plain));
+    for (const side of [-.011, .011]) {
+      const edge = new THREE.CatmullRomCurve3(line.map(p => v(p.x + side, p.y, p.z + .0004)));
+      scene.add(new THREE.Mesh(new THREE.TubeGeometry(edge, 80, .0007, 6), seam));
+    }
+    const pearl = new THREE.MeshStandardMaterial({ color: '#e9e6de', roughness: .25, metalness: .15 });
+    for (let i = 2; i < line.length; i += 6) {
+      const button = new THREE.Mesh(new THREE.CylinderGeometry(.0048, .0048, .0022, 20), pearl);
+      button.rotation.x = Math.PI / 2; button.position.copy(line[i]); button.position.z += .0015;
+      scene.add(button);
+    }
+  }
+
+  // خلفية احتياطية: مكتب بإضاءة دافية ومموهة (ضع man-bg.jpg لصورة حقيقية)
+  function room() {
+    const k = document.createElement('canvas'); k.width = 1024; k.height = 1024;
     const g = k.getContext('2d');
     const wall = g.createLinearGradient(0, 0, 1024, 1024); wall.addColorStop(0, '#4a4038'); wall.addColorStop(1, '#171513');
     g.fillStyle = wall; g.fillRect(0, 0, 1024, 1024);
