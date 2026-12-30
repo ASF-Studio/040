@@ -2847,10 +2847,16 @@ body > .lv[hidden]{display:none}
 #lvbar.lv[hidden]{display:none!important}
 #lvbar.lv{--c:#2ee59d;--speed:2.4s;position:static!important;transform:none!important;display:flex!important;flex:none;flex-direction:column;gap:2px;max-width:720px!important;margin:0 auto 6px;width:calc(100% - 20px)!important;align-self:center;padding:8px 14px;border-radius:18px;background:#101816;color:#fff;box-shadow:none;backdrop-filter:none}
 #lvbar[data-n="0"]{--c:#38bdf8;--speed:3.6s}#lvbar[data-n="2"]{--c:#a855f7;--speed:1.4s}#lvbar[data-n="3"]{--c:#ffb020;--speed:.7s}
-#lvbar .lvt b{font-size:16px}#lvbar .lvt small{display:none}
-#lvbar input[type=range]{height:34px;background:repeating-linear-gradient(100deg,transparent 0 22px,color-mix(in srgb,var(--c) 35%,transparent) 30px,transparent 38px 60px);background-size:200% 100%;border-radius:18px;animation:lvflow var(--speed) linear infinite}
-@keyframes lvflow{to{background-position:-120px 0}}
-@media(prefers-reduced-motion:reduce){#lvbar input[type=range]{animation:none}}
+/* بار صغير بلون التطبيق وبدون خطوط */
+#lvbar.lv{max-width:340px!important;width:calc(100% - 40px)!important;padding:6px 14px 8px;gap:0;border:0!important;border-radius:16px;background:#f2f4f4;color:#14213d;box-shadow:0 4px 14px #0001}
+body.dark #lvbar.lv{background:#2c2f32;color:#ececec}
+#lvbar .lvt b{font-size:13px;color:var(--c);text-shadow:none}#lvbar .lvt small{display:none}
+#lvbar input[type=range]{height:22px;background:transparent;animation:none}
+#lvbar input[type=range]::-webkit-slider-runnable-track{height:6px;background:linear-gradient(to left,var(--c) var(--p),#8883 var(--p))}
+#lvbar input[type=range]::-moz-range-track{height:6px;background:#8883}
+#lvbar input[type=range]::-webkit-slider-thumb{width:18px;height:18px;margin-top:-6px;border-width:4px;border-color:var(--c)}
+#lvbar input[type=range]::-moz-range-thumb{width:10px;height:10px;border-width:4px;border-color:var(--c)}
+#lvbar .lvs{font-size:11px}#lvbar .lvs span{padding:1px 4px;background:none!important;border:0!important;text-decoration:none}#lvbar .lvs span.on{color:var(--c)}
 </style>
 <script>
 /* بار المستوى ثابت فوق الدردشة */
