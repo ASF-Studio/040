@@ -145,7 +145,6 @@ aside #gear{border-top:1px solid #ffffff1f;border-radius:0;padding:12px 4px 2px;
     <button id="new" data-i="edit">محادثة جديدة</button>
     <small>المحادثات الأخيرة</small>
     <div id="chats"></div>
-    <button type="button" id="cfg"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.82 1.17V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-2.82-1.17l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.09 14H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.17-2.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.82 1.17l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.91 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>الإعدادات</span></button>
     <button id="gear" aria-label="الإعدادات"><span id="avatar"></span><span id="who"></span></button>
   </aside>
   <main>
@@ -210,7 +209,7 @@ db.auth.onAuthStateChange((e, s) => {
   if (id === uid) return;
   uid = id; reset();
   $('settings').hidden = true;
-  $('account').textContent = s?.user.email?.endsWith('@link.404.invalid') ? 'زائر' : s?.user.email || 'زائر';
+  $('account').textContent = s?.user.email || 'زائر';
   chats = uid ? load('404chats:' + uid, []) : [];
   persona = (uid && load('404persona:' + uid, null)) || { kind: 'robot', tone: 'حنون' };
   paintSettings(); paintChats();
@@ -2853,10 +2852,10 @@ body.dark #pick404,body.dark #link404{background:#1f2123;color:#ececec}
   const screen = document.getElementById('pick404'), box = document.getElementById('load404');
   const [text, bar, go] = [box.querySelector('p'), box.querySelector('progress'), box.querySelector('button')];
   let mode = '', asked = false;
-  try { mode = localStorage.getItem('404pick') || ''; } catch {}
+  try { mode = localStorage.getItem('404mode') || ''; } catch {}
   window.modeRule = () => mode === 'chat' ? 'سولف طبيعي وبشكل ودود. ' : 'تكلم طبيعي ومختصر، وركز على الشغل. ';
   function set(next) {
-    mode = next; try { localStorage.setItem('404pick', next); } catch {}
+    mode = next; try { localStorage.setItem('404mode', next); } catch {}
     document.body.classList.toggle('mode-chat', next === 'chat');
   }
   async function enter(next) {
@@ -2878,13 +2877,13 @@ body.dark #pick404,body.dark #link404{background:#1f2123;color:#ececec}
   screen.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => enter(b.dataset.mode));
   function show() { screen.hidden = false; screen.querySelector('.two').hidden = false; box.hidden = true; }
   window.pickMode = show;
-  document.body.classList.toggle('mode-chat', mode === 'chat');
+  set(mode || 'code');
   db.auth.onAuthStateChange((e, s) => setTimeout(() => {
     if (!s) { asked = false; screen.hidden = true; return; }
     if (asked || !$('ask').hidden) return; // بعد ما يكتب اسمه
-    asked = true; if (!mode) show();
+    asked = true; show();
   }, 100));
-  $('askForm').addEventListener('submit', () => setTimeout(() => { if (!asked) { asked = true; if (!mode) show(); } }, 400));
+  $('askForm').addEventListener('submit', () => setTimeout(() => { if (!asked) { asked = true; show(); } }, 400));
 })();
 
 /* ربط جهاز ثاني */
@@ -2895,7 +2894,7 @@ body.dark #pick404,body.dark #link404{background:#1f2123;color:#ececec}
     const { data } = await db.auth.getSession();
     const res = await fetch(URL_DB + '/functions/v1/link404', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + (data?.session?.access_token || KEY), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const out = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(res.status === 404 ? 'دالة link404 غير منشورة في Supabase' : res.status === 401 && !out.error ? 'أطفئ Verify JWT في دالة link404' : out.error || out.message || out.msg || 'دالة link404 ما ردت (' + res.status + ')');
+    if (!res.ok) throw new Error(out.error || 'دالة link404 ما ردت');
     return out;
   }
   function open(...items) {
@@ -2906,7 +2905,7 @@ body.dark #pick404,body.dark #link404{background:#1f2123;color:#ececec}
     const info = make('p', 'لحظة…'), code = make('output');
     open(make('h2', 'ربط جهاز ثاني'), code, info);
     try {
-      const out = await api({ action: 'create', persona, chats: JSON.parse(JSON.stringify(chats, (k, v) => typeof v === 'string' && v.length > 20000 && v.startsWith('data:') ? '' : v)) });
+      const out = await api({ action: 'create', chats, persona });
       code.textContent = out.code;
       info.textContent = 'اكتب الرمز في الجهاز الثاني. ينفع مرة وحدة ولمدة 10 دقايق، ولا تعطيه أحد لأنه يدخل حسابك.';
     } catch (e) { info.textContent = e.message; }
@@ -2916,7 +2915,7 @@ body.dark #pick404,body.dark #link404{background:#1f2123;color:#ececec}
     const button = make('button', 'دخول', { onclick: async () => {
       button.disabled = true; info.textContent = 'لحظة…';
       try {
-        const out = await api({ action: 'join', code: input.value.replace(/\s/g, '').toUpperCase() });
+        const out = await api({ action: 'join', code: input.value });
         store('404chats:' + out.uid, out.chats);
         if (out.persona) store('404persona:' + out.uid, out.persona);
         const { error } = await db.auth.verifyOtp({ token_hash: out.token_hash, type: 'magiclink' });
@@ -3009,28 +3008,6 @@ body.dark #settings .win > div.menu404{background:#ffffff0d}
   for (const b of menu.querySelectorAll('button')) b.dataset.e = icons[b.textContent.trim()] || '⚙️';
 })();
 </script>
-<style>
-/* ترتيب الدردشة */
-#list{gap:20px;padding:20px 16px}
-#list .m{line-height:1.85}
-#list .m.me{align-self:flex-start;max-width:82%;width:fit-content;padding:10px 16px;border-radius:20px;border-start-start-radius:6px;background:#0b7a4b;color:#fff;margin-top:8px}
-#list .m:not(.me){align-self:stretch;padding-inline:4px}
-#list pre{border-radius:14px;direction:ltr;text-align:left;max-width:100%;overflow:auto}
-body.dark #list .m.me{background:#24533f;color:#fff}
-main:not(.empty) footer{align-items:flex-end;flex-wrap:wrap;width:calc(100% - 20px);padding:8px;border:1px solid #8884;border-radius:24px;background:#fff}
-main:not(.empty) footer textarea{flex:1;min-width:120px;border:0;background:transparent;outline:0}
-main:not(.empty) footer:focus-within{border-color:#0b7a4b}
-body.dark main:not(.empty) footer{background:#232628}
-body.dark main:not(.empty) footer textarea{background:transparent}
-header{padding:10px 14px}
-#cfg{display:flex;align-items:center;gap:12px;margin-top:auto;padding:12px;width:100%;border:0;border-radius:14px;background:#ffffff0f;font:inherit;cursor:pointer}
-#gear>svg{display:none}
-body.dark main.empty footer textarea,body.dark main:not(.empty) footer textarea,main.empty footer textarea{background:transparent!important;border:0!important;box-shadow:none!important;outline:0}
-main.empty footer{border:1px solid #8886!important}
-main.empty footer textarea{min-height:64px}
-@media(min-width:761px){#app:not(.noside):not(.previewing) main>header :is(.face,b){visibility:hidden}}
-</style>
-<script>document.getElementById('cfg').onclick = e => { e.stopPropagation(); document.getElementById('gear').click(); };</script>
 <script src="calls.js?v=9"></script>
 </body>
 </html>
