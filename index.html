@@ -585,7 +585,7 @@ async function send() {
   try { merged = await merge(images); } catch { busy = false; return msg('ما قدرت أجهز الصور، قلل العدد'); }
   if (id !== chatId) return;
   if (merged) { lastImage = merged; imageTurns = 0; }
-  const needImage = imageTurns++ < 3 || /صور|لقطة|الشاشة/.test(text);
+  const needImage = !!lastImage && (imageTurns++ < 3 || /صور|لقطة|الشاشة/.test(text));
   add('me', text, images);
   $('text').value = '';
   clearPhoto();
@@ -2958,16 +2958,11 @@ body.dark #pick404,body.dark #link404{background:#1f2123;color:#ececec}
 })();
 </script>
 <style>
-/* خلفية متحركة (نفس غيوم شاشة الدخول) على كل الشاشات */
-main,#settings.modal,#pick404,#link404,body.dark main,body.dark #settings.modal,body.dark #pick404,body.dark #link404{
-  --base:#fff;background-color:var(--base);
-  background-image:radial-gradient(closest-side,#2ee59d38,transparent),radial-gradient(closest-side,#1fb6ff30,transparent),radial-gradient(closest-side,#a855f71c,transparent);
-  background-repeat:no-repeat;background-size:110vmax 90vmax,110vmax 90vmax,80vmax 70vmax;background-position:0 0,100% 100%,100% 0;
-  animation:bg404 14s ease-in-out infinite alternate}
-body.dark main,body.dark #settings.modal,body.dark #pick404,body.dark #link404{--base:#17191b}
-@keyframes bg404{50%{background-position:70% 30%,20% 60%,10% 80%}to{background-position:30% 100%,90% 0,40% 20%}}
-header{border-color:#8882!important}
-#settings .win{background:transparent!important}
+body.dark main{background:#212325}
+#settings.modal{background:#fff}
+#settings::before,#settings::after,#settings .win::before,#settings .win::after{display:none!important}
+#settings.modal,body.dark #settings.modal{background-image:none!important;animation:none!important}
+body.dark #settings.modal{background:#212325}
 /* افتتاحية */
 #intro404{position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(120% 90% at 80% 0%,#146c48,#0b2e21 45%,#04110c);color:#eafff4;animation:intro-out .6s 1.8s cubic-bezier(.7,0,.2,1) forwards}
 #intro404 .face{width:110px;height:110px;border-radius:30px;box-shadow:0 0 60px #2ee59d77;animation:intro-pop .9s cubic-bezier(.2,.9,.2,1) both}
@@ -2989,23 +2984,54 @@ footer > .lv{padding:0 8px;gap:8px;max-width:340px;margin-inline:auto}
 .lv input[type=range]::-webkit-slider-thumb{width:14px;height:14px;margin-top:4px;border-width:3px;animation:lvglow 1.6s ease-in-out infinite}
 .lv input[type=range]::-moz-range-thumb{width:8px;height:8px;border-width:3px}
 @keyframes lvglow{50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--c) 25%,transparent)}}
-/* الإعدادات مرتبة: قائمة وحدة بأيقونات */
+/* خانة الكتابة: بطاقة وحدة دايماً */
+main footer{flex-wrap:wrap;width:calc(100% - 24px);max-width:760px;padding:10px;border:1px solid #d5ddd9;border-radius:24px;margin-bottom:2px}
+main footer textarea{order:-1;flex-basis:100%;border:0;outline:0}
+main:not(.empty) footer textarea{min-height:44px;height:44px}
+main #send{margin-inline-start:auto}
+body.dark main footer{border-color:#3b3f43}
+/* الإعدادات: بطاقات مرتبة بأيقونات خاصة */
 #settings .win > h2{text-align:center}
-#settings .win > div.menu404{gap:0!important;border-radius:20px;overflow:hidden;border:1px solid #8883;background:#ffffffb8;backdrop-filter:blur(12px)}
-body.dark #settings .win > div.menu404{background:#ffffff0d}
+#settings .win > div.menu404{gap:6px!important}
 #settings .win > div.menu404[hidden]{display:none!important}
-#settings .win > div.menu404 > button:not(.go){display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;margin:0;padding:15px 16px;border:0;border-bottom:1px solid #8882;border-radius:0;background:transparent;text-align:start}
-#settings .win > div.menu404 > button:last-child{border-bottom:0}
-#settings .win > div.menu404 > button::before{content:attr(data-e);font-size:19px;width:26px;text-align:center}
-#settings .win > div.menu404 > button::after{content:'‹';margin-inline-start:auto;opacity:.45;font-size:22px;line-height:1}
-@media (prefers-reduced-motion:reduce){main,#settings.modal,#pick404,#link404,.lv > b,.lv input::-webkit-slider-thumb{animation:none!important}#intro404{animation-duration:.01s}#intro404 *{animation:none}}
+.menu404 h4{margin:10px 8px 0;font-size:13px;font-weight:600;opacity:.55;text-align:start}
+.menu404 .grp{border:1px solid #e3e7e5;border-radius:18px;overflow:hidden;background:#f7f8f8}
+body.dark .menu404 .grp{border-color:#3a3e41;background:#2a2d30}
+#settings .win .menu404 .grp > button:not(.go){display:flex;align-items:center;gap:12px;width:100%;margin:0;padding:13px 14px;border:0;border-bottom:1px solid #8882;border-radius:0;background:transparent;color:inherit;text-align:start}
+#settings .win .menu404 .grp > button:last-child{border-bottom:0}
+.menu404 .ico{flex:none;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:#0b7a4b1f;color:#0b7a4b}
+body.dark .menu404 .ico{color:#4fd6a0}
+.menu404 .ico svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.menu404 .grp > button::after{content:'‹';margin-inline-start:auto;opacity:.4;font-size:20px;line-height:1}
+@media (prefers-reduced-motion:reduce){.lv > b,.lv input::-webkit-slider-thumb{animation:none!important}#intro404{animation-duration:.01s}#intro404 *{animation:none}}
 </style>
 <script>
 (() => {
   const menu = document.querySelector('#settings .win > div');
   menu.classList.add('menu404');
-  const icons = { 'الأسلوب': '🎨', 'معلومات الحساب': '👤', 'ربط مع جهاز ثاني': '🔗', 'ادخل لجهاز ثاني': '📲', 'المبرمج أو الشات': '🔀' };
-  for (const b of menu.querySelectorAll('button')) b.dataset.e = icons[b.textContent.trim()] || '⚙️';
+  const icons = {
+    'الأسلوب': '<path d="M4 20l4-1L19 8a2.1 2.1 0 00-3-3L5 16zM14 7l3 3"/>',
+    'معلومات الحساب': '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+    'ربط مع جهاز ثاني': '<path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/>',
+    'ادخل لجهاز ثاني': '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M9 12h6m-3-3l3 3-3 3"/>',
+    'المبرمج أو الشات': '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13 6l-2 12"/>',
+  };
+  const all = [...menu.querySelectorAll(':scope > button')];
+  const group = (title, names) => {
+    const items = all.filter(b => names.includes(b.textContent.trim()));
+    if (!items.length) return;
+    const head = document.createElement('h4'), box = document.createElement('div');
+    head.textContent = title; box.className = 'grp';
+    for (const b of items) {
+      const ico = document.createElement('span'); ico.className = 'ico';
+      ico.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + icons[b.textContent.trim()] + '</svg>';
+      b.prepend(ico); box.append(b);
+    }
+    menu.append(head, box);
+  };
+  group('عام', ['الأسلوب', 'معلومات الحساب']);
+  group('أجهزتك', ['ربط مع جهاز ثاني', 'ادخل لجهاز ثاني']);
+  group('الوضع', ['المبرمج أو الشات']);
 })();
 </script>
 <script src="calls.js?v=9"></script>
