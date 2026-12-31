@@ -109,7 +109,10 @@ aside #gear{border-top:1px solid #ffffff1f;border-radius:0;padding:12px 4px 2px;
 <body>
 <div id="boot" role="status"><div id="bootLogo"><b>404</b></div><p>نجهز لك 404…</p><progress max="100" value="0"></progress><div id="bootBtns"></div></div>
 <style>#boot{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#10201d;color:#fff;text-align:center;transition:opacity .4s}
-#boot.done{opacity:0;pointer-events:none}#bootLogo{font-size:56px}#bootLogo svg{width:110px;height:110px}#boot progress{width:220px;accent-color:#2ee59d}
+#boot.done{opacity:0;pointer-events:none}#bootLogo{font-size:56px}#bootLogo svg{width:110px;height:110px}#boot progress{width:min(280px,70vw);height:6px;appearance:none;border:0;border-radius:9px;overflow:hidden;background:#ffffff22}
+#boot progress::-webkit-progress-bar{background:#ffffff22}#boot progress::-webkit-progress-value{background:#2ee59d}#boot progress::-moz-progress-bar{background:#2ee59d}
+#bootLogo{animation:bootPulse 1.6s ease-in-out infinite}@keyframes bootPulse{50%{transform:scale(1.08)}}
+#boot p{font-size:18px}
 #boot button{margin:4px;padding:10px 18px;border:0;border-radius:12px;font:inherit;cursor:pointer}</style>
 <div id="intro404" aria-hidden="true"><span data-face></span><b>404</b><i></i><small>من استديو ASF</small></div>
 <div id="login" class="modal" hidden>
@@ -149,7 +152,6 @@ aside #gear{border-top:1px solid #ffffff1f;border-radius:0;padding:12px 4px 2px;
     <button id="new" data-i="edit">محادثة جديدة</button>
     <small>المحادثات الأخيرة</small>
     <div id="chats"></div>
-    <button type="button" id="cfg"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.82 1.17V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-2.82-1.17l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.09 14H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.17-2.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.82 1.17l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.91 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>الإعدادات</span></button>
     <button id="gear" aria-label="الإعدادات"><span id="avatar"></span><span id="who"></span></button>
   </aside>
   <main>
@@ -183,7 +185,7 @@ const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="
 const setBtn = (b, icon, label = '') => { b.innerHTML = ic(icon); b.append(label); };
 const FACE = '<svg xmlns="http://www.w3.org/2000/svg" class="face" viewBox="0 0 512 512"><rect width="512" height="512" fill="#eafff4"/><ellipse cx="256" cy="320" rx="142" ry="130" fill="#2ee59d"/><path d="M146 208c0-90 46-146 110-146s110 56 110 146z" fill="#0b7a4b"/><rect x="80" y="194" width="352" height="42" rx="21" fill="#0b7a4b"/><rect x="148" y="160" width="216" height="26" fill="#10b873"/></svg>';
 document.querySelectorAll('[data-face]').forEach(x => x.outerHTML = FACE);
-$('gear').insertAdjacentHTML('beforeend', ic('gear'));
+$('gear').insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.82 1.17V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-2.82-1.17l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.09 14H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.17-2.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.82 1.17l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.91 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>');
 document.querySelectorAll('[data-i]').forEach(x => x.insertAdjacentHTML('afterbegin', ic(x.dataset.i)));
 $('fav').href = 'data:image/svg+xml,' + encodeURIComponent(FACE);
 
@@ -3017,14 +3019,11 @@ main:not(.empty) footer:focus-within{border-color:#0b7a4b}
 body.dark main:not(.empty) footer{background:#232628}
 body.dark main:not(.empty) footer textarea{background:transparent}
 header{padding:10px 14px}
-#cfg{display:flex;align-items:center;gap:12px;margin-top:auto;padding:12px;width:100%;border:0;border-radius:14px;background:#ffffff0f;font:inherit;cursor:pointer}
-#gear>svg{display:none}
+#gear>svg{margin-inline-start:auto}
 body.dark main.empty footer textarea,body.dark main:not(.empty) footer textarea,main.empty footer textarea{background:transparent!important;border:0!important;box-shadow:none!important;outline:0}
 main.empty footer{border:1px solid #8886!important}
 main.empty footer textarea{min-height:64px}
-@media(min-width:761px){#app:not(.noside):not(.previewing) main>header :is(.face,b){visibility:hidden}}
 </style>
-<script>document.getElementById('cfg').onclick = e => { e.stopPropagation(); document.getElementById('gear').click(); };</script>
 <script src="calls.js?v=9"></script>
 <script>
 /* التجهيز: الصفحة والخطوط وأسامة */
@@ -3045,15 +3044,22 @@ main.empty footer textarea{min-height:64px}
   const done = () => { boot.classList.add('done'); setTimeout(() => boot.remove(), 400); };
   const button = (label, run) => { const b = document.createElement('button'); b.textContent = label; b.onclick = run; document.getElementById('bootBtns').append(b); };
   (async () => {
-    const started = Date.now();
+    // الشريط يمشي بنعومة لين التحميل الفعلي
+    let target = 10, shown = 0;
+    const timer = setInterval(() => {
+      shown = Math.min(target, shown + 2); bar.value = shown;
+      text.textContent = 'نجهز لك 404… ' + shown + '%';
+      if (shown === 100) { clearInterval(timer); setTimeout(done, 350); }
+    }, 50);
     try {
       const { data: { session } } = await db.auth.getSession();
       let oauth; try { oauth = sessionStorage.getItem('404oauth'); } catch {}
-      // الجديد يكتب اسمه أول، والتجهيز بعدها
-      if (session?.user.user_metadata?.nickname && !oauth) await window.prep404(p => { bar.value = p; text.textContent = 'نجهز لك 404… ' + p + '%'; });
+      // الجديد يكتب اسمه أول، والتجهيز الكامل بعدها
+      if (session?.user.user_metadata?.nickname && !oauth) await window.prep404(p => { target = Math.max(target, p); });
       else await loaded;
-      setTimeout(done, Math.max(0, 1500 - (Date.now() - started)));
+      target = 100;
     } catch {
+      clearInterval(timer);
       text.textContent = 'ما اكتمل التحميل، تأكد من النت';
       button('أعد المحاولة', () => location.reload());
       button('ادخل بدون أسامة', done);
