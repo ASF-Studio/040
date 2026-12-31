@@ -107,6 +107,10 @@ aside #gear{border-top:1px solid #ffffff1f;border-radius:0;padding:12px 4px 2px;
 </style>
 </head>
 <body>
+<div id="boot" role="status"><div id="bootLogo"><b>404</b></div><p>نجهز لك 404…</p><progress max="100" value="0"></progress><div id="bootBtns"></div></div>
+<style>#boot{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#10201d;color:#fff;text-align:center;transition:opacity .4s}
+#boot.done{opacity:0;pointer-events:none}#bootLogo{font-size:56px}#bootLogo svg{width:110px;height:110px}#boot progress{width:220px;accent-color:#2ee59d}
+#boot button{margin:4px;padding:10px 18px;border:0;border-radius:12px;font:inherit;cursor:pointer}</style>
 <div id="intro404" aria-hidden="true"><span data-face></span><b>404</b><i></i><small>من استديو ASF</small></div>
 <div id="login" class="modal" hidden>
   <form class="win" id="form" role="dialog" aria-label="ابدأ الآن">
@@ -145,6 +149,7 @@ aside #gear{border-top:1px solid #ffffff1f;border-radius:0;padding:12px 4px 2px;
     <button id="new" data-i="edit">محادثة جديدة</button>
     <small>المحادثات الأخيرة</small>
     <div id="chats"></div>
+    <button type="button" id="cfg"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.82 1.17V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-2.82-1.17l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.09 14H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.17-2.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.82 1.17l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.91 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>الإعدادات</span></button>
     <button id="gear" aria-label="الإعدادات"><span id="avatar"></span><span id="who"></span></button>
   </aside>
   <main>
@@ -209,7 +214,7 @@ db.auth.onAuthStateChange((e, s) => {
   if (id === uid) return;
   uid = id; reset();
   $('settings').hidden = true;
-  $('account').textContent = s?.user.email || 'زائر';
+  $('account').textContent = s?.user.email?.endsWith('@link.404.invalid') ? 'زائر' : s?.user.email || 'زائر';
   chats = uid ? load('404chats:' + uid, []) : [];
   persona = (uid && load('404persona:' + uid, null)) || { kind: 'robot', tone: 'حنون' };
   paintSettings(); paintChats();
@@ -585,7 +590,7 @@ async function send() {
   try { merged = await merge(images); } catch { busy = false; return msg('ما قدرت أجهز الصور، قلل العدد'); }
   if (id !== chatId) return;
   if (merged) { lastImage = merged; imageTurns = 0; }
-  const needImage = !!lastImage && (imageTurns++ < 3 || /صور|لقطة|الشاشة/.test(text));
+  const needImage = imageTurns++ < 3 || /صور|لقطة|الشاشة/.test(text);
   add('me', text, images);
   $('text').value = '';
   clearPhoto();
@@ -1183,8 +1188,14 @@ new MutationObserver(() => $('list').querySelectorAll('.code > .bar.boost').forE
       await window.themeStep?.(view);
       if (!alive()) return;
       view.classList.add('cine');
-      view.replaceChildren(logo(), make('h1', 'جاهزين يا ' + n + '؟'), make('p', 'ندخلك الحين...'));
-      await wait(2300);
+      const bar = make('progress'), text = make('p', 'نجهز لك 404…'); bar.max = 100; bar.value = 0;
+      view.replaceChildren(logo(), make('h1', 'جاهزين يا ' + n + '؟'), text, bar);
+      try { await Promise.all([window.prep404(p => { bar.value = p; text.textContent = 'نجهز لك 404… ' + p + '%'; }), wait(1500)]); }
+      catch {
+        text.textContent = 'ما اكتمل التحميل، تأكد من النت';
+        const again = make('button', 'أعد المحاولة', 'enter'); again.onclick = () => location.reload(); view.append(again);
+        return;
+      }
       view.classList.add('open'); await wait(900);
       view.remove();
     };
@@ -2847,60 +2858,27 @@ body.dark #pick404,body.dark #link404{background:#1f2123;color:#ececec}
 <div id="link404" hidden dir="rtl" role="dialog" aria-label="ربط الأجهزة"></div>
 
 <script>
-/* أول مرة فقط: المبرمج أو الشات، ثم تجهيز 404. بعدها التغيير من الإعدادات */
+/* المبرمج أو الشات، وتحميل أسامة قبل الدخول */
 (() => {
   const screen = document.getElementById('pick404'), box = document.getElementById('load404');
-  const title = screen.querySelector('h2'), two = screen.querySelector('.two');
   const [text, bar, go] = [box.querySelector('p'), box.querySelector('progress'), box.querySelector('button')];
-  const read = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
-  const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
-  let mode = read('404mode') || 'code', started = false, waiting = 0;
+  let mode = '', asked = false;
+  try { mode = localStorage.getItem('404pick') || ''; } catch {}
   window.modeRule = () => mode === 'chat' ? 'سولف طبيعي وبشكل ودود. ' : 'تكلم طبيعي ومختصر، وركز على الشغل. ';
-  const set = next => { mode = next; save('404mode', next); document.body.classList.toggle('mode-chat', next === 'chat'); };
+  function set(next) {
+    mode = next; try { localStorage.setItem('404pick', next); } catch {}
+    document.body.classList.toggle('mode-chat', next === 'chat');
+  }
+  function enter(next) { set(next); screen.hidden = true; }
+  screen.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => enter(b.dataset.mode));
+  function show() { screen.hidden = false; screen.querySelector('.two').hidden = false; box.hidden = true; }
+  window.pickMode = show;
   document.body.classList.toggle('mode-chat', mode === 'chat');
-
-  function choose() {
-    screen.hidden = false; title.textContent = 'وش تبي؟'; two.hidden = false; box.hidden = true;
-  }
-  async function prepare() {
-    screen.hidden = false; title.textContent = 'نجهز لك 404'; two.hidden = true; box.hidden = false; go.hidden = true;
-    const show = n => { bar.value = n; text.textContent = n + '%'; };
-    show(0);
-    try {
-      if (!window.vcLoad) throw new Error('calls.js');
-      await window.vcLoad(show);
-      show(100); save('404setup', '1'); text.textContent = '100% كل شي جاهز';
-    } catch { text.textContent = 'ما اكتمل التحميل، تقدر تدخل ويكمل داخل'; }
-    go.hidden = false; go.textContent = 'ادخل';
-  }
-  go.onclick = async () => {
-    screen.hidden = true; save('404setup', '1');
-    // نطلب المايك من الحين، عشان المكالمة تبدأ على طول
-    if (mode === 'chat') try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); } catch {}
-  };
-  // المرات الجاية: نحمل أسامة بالخلفية بدون أي شاشة
-  const quiet = () => window.vcLoad?.(() => {}).catch(() => {});
-  screen.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
-    set(b.dataset.mode);
-    if (!read('404setup')) return prepare();
-    screen.hidden = true;
-    if (mode === 'chat') quiet();
-  });
-  window.pickMode = choose; // زر الإعدادات
-
-  function begin() {
-    if (read('404setup')) { if (mode === 'chat') quiet(); return; }
-    // ننتظر لين يخلص من كتابة اسمه وباقي خطوات الدخول
-    clearInterval(waiting);
-    waiting = setInterval(() => {
-      if (!$('login').hidden || !$('ask').hidden || document.querySelector('.ux')) return;
-      clearInterval(waiting); choose();
-    }, 300);
-  }
-  db.auth.onAuthStateChange((e, s) => setTimeout(() => {
-    if (!s) { started = false; clearInterval(waiting); screen.hidden = true; return; }
-    if (!started) { started = true; begin(); }
-  }, 300));
+  db.auth.onAuthStateChange((e, s) => setTimeout(() => { if (!s) { asked = false; screen.hidden = true; } else asked = true; }, 100));
+  setInterval(() => {
+    if (mode || !asked || !screen.hidden || !$('ask').hidden || document.querySelector('#boot, .ux')) return;
+    show();
+  }, 500);
 })();
 
 /* ربط جهاز ثاني */
@@ -2911,7 +2889,7 @@ body.dark #pick404,body.dark #link404{background:#1f2123;color:#ececec}
     const { data } = await db.auth.getSession();
     const res = await fetch(URL_DB + '/functions/v1/link404', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + (data?.session?.access_token || KEY), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const out = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(out.error || 'دالة link404 ما ردت');
+    if (!res.ok) throw new Error(res.status === 404 ? 'دالة link404 غير منشورة في Supabase' : res.status === 401 && !out.error ? 'أطفئ Verify JWT في دالة link404' : out.error || out.message || out.msg || 'دالة link404 ما ردت (' + res.status + ')');
     return out;
   }
   function open(...items) {
@@ -2922,7 +2900,7 @@ body.dark #pick404,body.dark #link404{background:#1f2123;color:#ececec}
     const info = make('p', 'لحظة…'), code = make('output');
     open(make('h2', 'ربط جهاز ثاني'), code, info);
     try {
-      const out = await api({ action: 'create', chats, persona });
+      const out = await api({ action: 'create', persona, chats: JSON.parse(JSON.stringify(chats, (k, v) => typeof v === 'string' && v.length > 20000 && v.startsWith('data:') ? '' : v)) });
       code.textContent = out.code;
       info.textContent = 'اكتب الرمز في الجهاز الثاني. ينفع مرة وحدة ولمدة 10 دقايق، ولا تعطيه أحد لأنه يدخل حسابك.';
     } catch (e) { info.textContent = e.message; }
@@ -2932,7 +2910,7 @@ body.dark #pick404,body.dark #link404{background:#1f2123;color:#ececec}
     const button = make('button', 'دخول', { onclick: async () => {
       button.disabled = true; info.textContent = 'لحظة…';
       try {
-        const out = await api({ action: 'join', code: input.value });
+        const out = await api({ action: 'join', code: input.value.replace(/\s/g, '').toUpperCase() });
         store('404chats:' + out.uid, out.chats);
         if (out.persona) store('404persona:' + out.uid, out.persona);
         const { error } = await db.auth.verifyOtp({ token_hash: out.token_hash, type: 'magiclink' });
@@ -2975,11 +2953,16 @@ body.dark #pick404,body.dark #link404{background:#1f2123;color:#ececec}
 })();
 </script>
 <style>
-body.dark main{background:#212325}
-#settings.modal{background:#fff}
-#settings::before,#settings::after,#settings .win::before,#settings .win::after{display:none!important}
-#settings.modal,body.dark #settings.modal{background-image:none!important;animation:none!important}
-body.dark #settings.modal{background:#212325}
+/* خلفية متحركة (نفس غيوم شاشة الدخول) على كل الشاشات */
+main,#settings.modal,#pick404,#link404,body.dark main,body.dark #settings.modal,body.dark #pick404,body.dark #link404{
+  --base:#fff;background-color:var(--base);
+  background-image:radial-gradient(closest-side,#2ee59d38,transparent),radial-gradient(closest-side,#1fb6ff30,transparent),radial-gradient(closest-side,#a855f71c,transparent);
+  background-repeat:no-repeat;background-size:110vmax 90vmax,110vmax 90vmax,80vmax 70vmax;background-position:0 0,100% 100%,100% 0;
+  animation:bg404 14s ease-in-out infinite alternate}
+body.dark main,body.dark #settings.modal,body.dark #pick404,body.dark #link404{--base:#17191b}
+@keyframes bg404{50%{background-position:70% 30%,20% 60%,10% 80%}to{background-position:30% 100%,90% 0,40% 20%}}
+header{border-color:#8882!important}
+#settings .win{background:transparent!important}
 /* افتتاحية */
 #intro404{position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(120% 90% at 80% 0%,#146c48,#0b2e21 45%,#04110c);color:#eafff4;animation:intro-out .6s 1.8s cubic-bezier(.7,0,.2,1) forwards}
 #intro404 .face{width:110px;height:110px;border-radius:30px;box-shadow:0 0 60px #2ee59d77;animation:intro-pop .9s cubic-bezier(.2,.9,.2,1) both}
@@ -3001,56 +2984,82 @@ footer > .lv{padding:0 8px;gap:8px;max-width:340px;margin-inline:auto}
 .lv input[type=range]::-webkit-slider-thumb{width:14px;height:14px;margin-top:4px;border-width:3px;animation:lvglow 1.6s ease-in-out infinite}
 .lv input[type=range]::-moz-range-thumb{width:8px;height:8px;border-width:3px}
 @keyframes lvglow{50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--c) 25%,transparent)}}
-/* خانة الكتابة: بطاقة وحدة دايماً */
-main footer{flex-wrap:wrap;width:calc(100% - 24px);max-width:760px;padding:10px;border:1px solid #d5ddd9;border-radius:24px;margin-bottom:2px}
-main footer textarea{order:-1;flex-basis:100%;border:0;outline:0}
-main:not(.empty) footer textarea{min-height:44px;height:44px}
-main #send{margin-inline-start:auto}
-body.dark main footer{border-color:#3b3f43}
-/* الإعدادات: بطاقات مرتبة بأيقونات خاصة */
+/* الإعدادات مرتبة: قائمة وحدة بأيقونات */
 #settings .win > h2{text-align:center}
-#settings .win > div.menu404{gap:6px!important}
+#settings .win > div.menu404{gap:0!important;border-radius:20px;overflow:hidden;border:1px solid #8883;background:#ffffffb8;backdrop-filter:blur(12px)}
+body.dark #settings .win > div.menu404{background:#ffffff0d}
 #settings .win > div.menu404[hidden]{display:none!important}
-.menu404 h4{margin:10px 8px 0;font-size:13px;font-weight:600;opacity:.55;text-align:start}
-.menu404 .grp{border:1px solid #e3e7e5;border-radius:18px;overflow:hidden;background:#f7f8f8}
-body.dark .menu404 .grp{border-color:#3a3e41;background:#2a2d30}
-#settings .win .menu404 .grp > button:not(.go){display:flex;align-items:center;gap:12px;width:100%;margin:0;padding:13px 14px;border:0;border-bottom:1px solid #8882;border-radius:0;background:transparent;color:inherit;text-align:start}
-#settings .win .menu404 .grp > button:last-child{border-bottom:0}
-.menu404 .ico{flex:none;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:#0b7a4b1f;color:#0b7a4b}
-body.dark .menu404 .ico{color:#4fd6a0}
-.menu404 .ico svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.menu404 .grp > button::after{content:'‹';margin-inline-start:auto;opacity:.4;font-size:20px;line-height:1}
-@media (prefers-reduced-motion:reduce){.lv > b,.lv input::-webkit-slider-thumb{animation:none!important}#intro404{animation-duration:.01s}#intro404 *{animation:none}}
+#settings .win > div.menu404 > button:not(.go){display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;margin:0;padding:15px 16px;border:0;border-bottom:1px solid #8882;border-radius:0;background:transparent;text-align:start}
+#settings .win > div.menu404 > button:last-child{border-bottom:0}
+#settings .win > div.menu404 > button::before{content:attr(data-e);font-size:19px;width:26px;text-align:center}
+#settings .win > div.menu404 > button::after{content:'‹';margin-inline-start:auto;opacity:.45;font-size:22px;line-height:1}
+@media (prefers-reduced-motion:reduce){main,#settings.modal,#pick404,#link404,.lv > b,.lv input::-webkit-slider-thumb{animation:none!important}#intro404{animation-duration:.01s}#intro404 *{animation:none}}
 </style>
 <script>
 (() => {
   const menu = document.querySelector('#settings .win > div');
   menu.classList.add('menu404');
-  const icons = {
-    'الأسلوب': '<path d="M4 20l4-1L19 8a2.1 2.1 0 00-3-3L5 16zM14 7l3 3"/>',
-    'معلومات الحساب': '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
-    'ربط مع جهاز ثاني': '<path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/>',
-    'ادخل لجهاز ثاني': '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M9 12h6m-3-3l3 3-3 3"/>',
-    'المبرمج أو الشات': '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13 6l-2 12"/>',
-  };
-  const all = [...menu.querySelectorAll(':scope > button')];
-  const group = (title, names) => {
-    const items = all.filter(b => names.includes(b.textContent.trim()));
-    if (!items.length) return;
-    const head = document.createElement('h4'), box = document.createElement('div');
-    head.textContent = title; box.className = 'grp';
-    for (const b of items) {
-      const ico = document.createElement('span'); ico.className = 'ico';
-      ico.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + icons[b.textContent.trim()] + '</svg>';
-      b.prepend(ico); box.append(b);
-    }
-    menu.append(head, box);
-  };
-  group('عام', ['الأسلوب', 'معلومات الحساب']);
-  group('أجهزتك', ['ربط مع جهاز ثاني', 'ادخل لجهاز ثاني']);
-  group('الوضع', ['المبرمج أو الشات']);
+  const icons = { 'الأسلوب': '🎨', 'معلومات الحساب': '👤', 'ربط مع جهاز ثاني': '🔗', 'ادخل لجهاز ثاني': '📲', 'المبرمج أو الشات': '🔀' };
+  for (const b of menu.querySelectorAll('button')) b.dataset.e = icons[b.textContent.trim()] || '⚙️';
 })();
 </script>
+<style>
+/* ترتيب الدردشة */
+#list{gap:20px;padding:20px 16px}
+#list .m{line-height:1.85}
+#list .m.me{align-self:flex-start;max-width:82%;width:fit-content;padding:10px 16px;border-radius:20px;border-start-start-radius:6px;background:#0b7a4b;color:#fff;margin-top:8px}
+#list .m:not(.me){align-self:stretch;padding-inline:4px}
+#list pre{border-radius:14px;direction:ltr;text-align:left;max-width:100%;overflow:auto}
+body.dark #list .m.me{background:#24533f;color:#fff}
+main:not(.empty) footer{align-items:flex-end;flex-wrap:wrap;width:calc(100% - 20px);padding:8px;border:1px solid #8884;border-radius:24px;background:#fff}
+main:not(.empty) footer textarea{flex:1;min-width:120px;border:0;background:transparent;outline:0}
+main:not(.empty) footer:focus-within{border-color:#0b7a4b}
+body.dark main:not(.empty) footer{background:#232628}
+body.dark main:not(.empty) footer textarea{background:transparent}
+header{padding:10px 14px}
+#cfg{display:flex;align-items:center;gap:12px;margin-top:auto;padding:12px;width:100%;border:0;border-radius:14px;background:#ffffff0f;font:inherit;cursor:pointer}
+#gear>svg{display:none}
+body.dark main.empty footer textarea,body.dark main:not(.empty) footer textarea,main.empty footer textarea{background:transparent!important;border:0!important;box-shadow:none!important;outline:0}
+main.empty footer{border:1px solid #8886!important}
+main.empty footer textarea{min-height:64px}
+@media(min-width:761px){#app:not(.noside):not(.previewing) main>header :is(.face,b){visibility:hidden}}
+</style>
+<script>document.getElementById('cfg').onclick = e => { e.stopPropagation(); document.getElementById('gear').click(); };</script>
 <script src="calls.js?v=9"></script>
+<script>
+/* التجهيز: الصفحة والخطوط وأسامة */
+(() => {
+  const loaded = new Promise(r => document.readyState === 'complete' ? r() : addEventListener('load', r, { once: true }));
+  window.prep404 = async progress => {
+    progress(5); await loaded; await document.fonts?.ready; progress(20);
+    if (window.vcLoad) await new Promise((ok, no) => {
+      let t; const watch = () => { clearTimeout(t); t = setTimeout(no, 45000); };
+      watch();
+      window.vcLoad(n => { watch(); progress(20 + Math.round(n * .8)); }).then(() => { clearTimeout(t); ok(); }, e => { clearTimeout(t); no(e); });
+    });
+    progress(100);
+  };
+  const boot = document.getElementById('boot');
+  try { document.getElementById('bootLogo').innerHTML = FACE; } catch {}
+  const text = boot.querySelector('p'), bar = boot.querySelector('progress');
+  const done = () => { boot.classList.add('done'); setTimeout(() => boot.remove(), 400); };
+  const button = (label, run) => { const b = document.createElement('button'); b.textContent = label; b.onclick = run; document.getElementById('bootBtns').append(b); };
+  (async () => {
+    const started = Date.now();
+    try {
+      const { data: { session } } = await db.auth.getSession();
+      let oauth; try { oauth = sessionStorage.getItem('404oauth'); } catch {}
+      // الجديد يكتب اسمه أول، والتجهيز بعدها
+      if (session?.user.user_metadata?.nickname && !oauth) await window.prep404(p => { bar.value = p; text.textContent = 'نجهز لك 404… ' + p + '%'; });
+      else await loaded;
+      setTimeout(done, Math.max(0, 1500 - (Date.now() - started)));
+    } catch {
+      text.textContent = 'ما اكتمل التحميل، تأكد من النت';
+      button('أعد المحاولة', () => location.reload());
+      button('ادخل بدون أسامة', done);
+    }
+  })();
+})();
+</script>
 </body>
 </html>
