@@ -2869,37 +2869,35 @@ body.dark #pick404,body.dark #link404{background:#1f2123;color:#ececec}
     try {
       if (!window.vcLoad) throw new Error('calls.js');
       await window.vcLoad(show);
-      show(100); save('404setup', '1'); text.textContent = '100% كل شي جاهز';
+      show(100); done(); text.textContent = '100% كل شي جاهز';
     } catch { text.textContent = 'ما اكتمل التحميل، تقدر تدخل ويكمل داخل'; }
     go.hidden = false; go.textContent = 'ادخل';
   }
-  go.onclick = async () => {
-    screen.hidden = true; save('404setup', '1');
-    // نطلب المايك من الحين، عشان المكالمة تبدأ على طول
-    if (mode === 'chat') try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); } catch {}
-  };
+  // مرة وحدة في العمر: تنحفظ في الجهاز وفي الحساب
+  function done() { save('404setup', '1'); db.auth.updateUser({ data: { setup404: true } }).catch(() => {}); }
+  go.onclick = () => { screen.hidden = true; done(); if (!read('404mode')) choose(); };
   // المرات الجاية: نحمل أسامة بالخلفية بدون أي شاشة
   const quiet = () => window.vcLoad?.(() => {}).catch(() => {});
-  screen.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+  screen.querySelectorAll('[data-mode]').forEach(b => b.onclick = async () => {
     set(b.dataset.mode);
-    if (!read('404setup')) return prepare();
     screen.hidden = true;
-    if (mode === 'chat') quiet();
+    // نطلب المايك من الحين، عشان المكالمة تبدأ على طول
+    if (mode === 'chat') try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); } catch {}
   });
   window.pickMode = choose; // زر الإعدادات
 
-  function begin() {
-    if (read('404setup')) { if (mode === 'chat') quiet(); return; }
+  function begin(session) {
+    if (read('404setup') || session.user.user_metadata?.setup404) { save('404setup', '1'); quiet(); return; }
     // ننتظر لين يخلص من كتابة اسمه وباقي خطوات الدخول
     clearInterval(waiting);
     waiting = setInterval(() => {
       if (!$('login').hidden || !$('ask').hidden || document.querySelector('.ux')) return;
-      clearInterval(waiting); choose();
+      clearInterval(waiting); prepare();
     }, 300);
   }
   db.auth.onAuthStateChange((e, s) => setTimeout(() => {
     if (!s) { started = false; clearInterval(waiting); screen.hidden = true; return; }
-    if (!started) { started = true; begin(); }
+    if (!started) { started = true; begin(s); }
   }, 300));
 })();
 
@@ -3051,6 +3049,6 @@ body.dark .menu404 .ico{color:#4fd6a0}
   group('الوضع', ['المبرمج أو الشات']);
 })();
 </script>
-<script src="calls.js?v=9"></script>
+<script src="calls.js?v=10"></script>
 </body>
 </html>
