@@ -2847,43 +2847,60 @@ body.dark #pick404,body.dark #link404{background:#1f2123;color:#ececec}
 <div id="link404" hidden dir="rtl" role="dialog" aria-label="ربط الأجهزة"></div>
 
 <script>
-/* المبرمج أو الشات، وتحميل أسامة قبل الدخول */
+/* أول مرة فقط: المبرمج أو الشات، ثم تجهيز 404. بعدها التغيير من الإعدادات */
 (() => {
   const screen = document.getElementById('pick404'), box = document.getElementById('load404');
+  const title = screen.querySelector('h2'), two = screen.querySelector('.two');
   const [text, bar, go] = [box.querySelector('p'), box.querySelector('progress'), box.querySelector('button')];
-  let mode = '', asked = false;
-  try { mode = localStorage.getItem('404mode') || ''; } catch {}
+  const read = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+  const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+  let mode = read('404mode') || 'code', started = false, waiting = 0;
   window.modeRule = () => mode === 'chat' ? 'سولف طبيعي وبشكل ودود. ' : 'تكلم طبيعي ومختصر، وركز على الشغل. ';
-  function set(next) {
-    mode = next; try { localStorage.setItem('404mode', next); } catch {}
-    document.body.classList.toggle('mode-chat', next === 'chat');
+  const set = next => { mode = next; save('404mode', next); document.body.classList.toggle('mode-chat', next === 'chat'); };
+  document.body.classList.toggle('mode-chat', mode === 'chat');
+
+  function choose() {
+    screen.hidden = false; title.textContent = 'وش تبي؟'; two.hidden = false; box.hidden = true;
   }
-  async function enter(next) {
-    set(next);
-    if (next === 'code' || !window.vcLoad) return void (screen.hidden = true);
-    screen.querySelector('.two').hidden = true; box.hidden = false; go.hidden = true;
-    let ok = true;
+  async function prepare() {
+    screen.hidden = false; title.textContent = 'نجهز لك 404'; two.hidden = true; box.hidden = false; go.hidden = true;
+    const show = n => { bar.value = n; text.textContent = n + '%'; };
+    show(0);
     try {
-      await window.vcLoad(n => { bar.value = n; text.textContent = 'نحمّل أسامة… ' + n + '%'; });
-      text.textContent = 'أسامة جاهز 100%';
-    } catch { ok = false; text.textContent = 'ما اكتمل التحميل، تقدر تدخل وتكمل داخل'; }
-    go.hidden = false; go.textContent = ok ? 'ادخل وكلمه' : 'ادخل';
+      if (!window.vcLoad) throw new Error('calls.js');
+      await window.vcLoad(show);
+      show(100); save('404setup', '1'); text.textContent = '100% كل شي جاهز';
+    } catch { text.textContent = 'ما اكتمل التحميل، تقدر تدخل ويكمل داخل'; }
+    go.hidden = false; go.textContent = 'ادخل';
   }
   go.onclick = async () => {
-    screen.hidden = true;
+    screen.hidden = true; save('404setup', '1');
     // نطلب المايك من الحين، عشان المكالمة تبدأ على طول
-    try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); } catch {}
+    if (mode === 'chat') try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); } catch {}
   };
-  screen.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => enter(b.dataset.mode));
-  function show() { screen.hidden = false; screen.querySelector('.two').hidden = false; box.hidden = true; }
-  window.pickMode = show;
-  set(mode || 'code');
+  // المرات الجاية: نحمل أسامة بالخلفية بدون أي شاشة
+  const quiet = () => window.vcLoad?.(() => {}).catch(() => {});
+  screen.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+    set(b.dataset.mode);
+    if (!read('404setup')) return prepare();
+    screen.hidden = true;
+    if (mode === 'chat') quiet();
+  });
+  window.pickMode = choose; // زر الإعدادات
+
+  function begin() {
+    if (read('404setup')) { if (mode === 'chat') quiet(); return; }
+    // ننتظر لين يخلص من كتابة اسمه وباقي خطوات الدخول
+    clearInterval(waiting);
+    waiting = setInterval(() => {
+      if (!$('login').hidden || !$('ask').hidden || document.querySelector('.ux')) return;
+      clearInterval(waiting); choose();
+    }, 300);
+  }
   db.auth.onAuthStateChange((e, s) => setTimeout(() => {
-    if (!s) { asked = false; screen.hidden = true; return; }
-    if (asked || !$('ask').hidden) return; // بعد ما يكتب اسمه
-    asked = true; show();
-  }, 100));
-  $('askForm').addEventListener('submit', () => setTimeout(() => { if (!asked) { asked = true; show(); } }, 400));
+    if (!s) { started = false; clearInterval(waiting); screen.hidden = true; return; }
+    if (!started) { started = true; begin(); }
+  }, 300));
 })();
 
 /* ربط جهاز ثاني */
