@@ -107,6 +107,7 @@ aside #gear{border-top:1px solid #ffffff1f;border-radius:0;padding:12px 4px 2px;
 </style>
 </head>
 <body>
+<div id="intro404" aria-hidden="true"><span data-face></span><b>404</b><i></i><small>من استديو ASF</small></div>
 <div id="login" class="modal" hidden>
   <form class="win" id="form" role="dialog" aria-label="ابدأ الآن">
     <span data-face></span>
@@ -2954,6 +2955,57 @@ body.dark #pick404,body.dark #link404{background:#1f2123;color:#ececec}
     }, 250);
     was = busy;
   }, 200);
+})();
+</script>
+<style>
+/* خلفية متحركة (نفس غيوم شاشة الدخول) على كل الشاشات */
+main,#settings.modal,#pick404,#link404,body.dark main,body.dark #settings.modal,body.dark #pick404,body.dark #link404{
+  --base:#fff;background-color:var(--base);
+  background-image:radial-gradient(closest-side,#2ee59d38,transparent),radial-gradient(closest-side,#1fb6ff30,transparent),radial-gradient(closest-side,#a855f71c,transparent);
+  background-repeat:no-repeat;background-size:110vmax 90vmax,110vmax 90vmax,80vmax 70vmax;background-position:0 0,100% 100%,100% 0;
+  animation:bg404 14s ease-in-out infinite alternate}
+body.dark main,body.dark #settings.modal,body.dark #pick404,body.dark #link404{--base:#17191b}
+@keyframes bg404{50%{background-position:70% 30%,20% 60%,10% 80%}to{background-position:30% 100%,90% 0,40% 20%}}
+header{border-color:#8882!important}
+#settings .win{background:transparent!important}
+/* افتتاحية */
+#intro404{position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(120% 90% at 80% 0%,#146c48,#0b2e21 45%,#04110c);color:#eafff4;animation:intro-out .6s 1.8s cubic-bezier(.7,0,.2,1) forwards}
+#intro404 .face{width:110px;height:110px;border-radius:30px;box-shadow:0 0 60px #2ee59d77;animation:intro-pop .9s cubic-bezier(.2,.9,.2,1) both}
+#intro404 b{font-size:52px;letter-spacing:6px;animation:intro-rise .7s .45s both}
+#intro404 small{opacity:.7;animation:intro-rise .7s .75s both}
+#intro404 i{width:140px;height:3px;border-radius:3px;background:linear-gradient(90deg,transparent,#2ee59d,transparent);animation:intro-line 1.2s .5s both}
+@keyframes intro-pop{from{opacity:0;transform:scale(.3) rotate(-20deg)}to{opacity:1;transform:none}}
+@keyframes intro-rise{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
+@keyframes intro-line{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes intro-out{to{clip-path:circle(0 at 50% 45%);visibility:hidden}}
+#intro404{clip-path:circle(150% at 50% 45%)}
+/* شريط القوة: أصغر وبحركة بسيطة */
+footer > .lv{padding:0 8px;gap:8px;max-width:340px;margin-inline:auto}
+.lv > b{font-size:12px;min-width:44px;animation:lvpop .3s ease}
+.lv[data-n="0"] > b{animation-name:lvpop}.lv[data-n="1"] > b{animation-name:lvpop1}.lv[data-n="2"] > b{animation-name:lvpop2}.lv[data-n="3"] > b{animation-name:lvpop3}
+@keyframes lvpop{from{transform:scale(1.35)}}@keyframes lvpop1{from{transform:scale(1.35)}}@keyframes lvpop2{from{transform:scale(1.35)}}@keyframes lvpop3{from{transform:scale(1.35)}}
+.lv .lvr{height:22px}.lv .lvf{top:8.5px;height:5px}
+.lv input[type=range]{height:22px}.lv input[type=range]::-webkit-slider-runnable-track{height:22px}
+.lv input[type=range]::-webkit-slider-thumb{width:14px;height:14px;margin-top:4px;border-width:3px;animation:lvglow 1.6s ease-in-out infinite}
+.lv input[type=range]::-moz-range-thumb{width:8px;height:8px;border-width:3px}
+@keyframes lvglow{50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--c) 25%,transparent)}}
+/* الإعدادات مرتبة: قائمة وحدة بأيقونات */
+#settings .win > h2{text-align:center}
+#settings .win > div.menu404{gap:0!important;border-radius:20px;overflow:hidden;border:1px solid #8883;background:#ffffffb8;backdrop-filter:blur(12px)}
+body.dark #settings .win > div.menu404{background:#ffffff0d}
+#settings .win > div.menu404[hidden]{display:none!important}
+#settings .win > div.menu404 > button:not(.go){display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;margin:0;padding:15px 16px;border:0;border-bottom:1px solid #8882;border-radius:0;background:transparent;text-align:start}
+#settings .win > div.menu404 > button:last-child{border-bottom:0}
+#settings .win > div.menu404 > button::before{content:attr(data-e);font-size:19px;width:26px;text-align:center}
+#settings .win > div.menu404 > button::after{content:'‹';margin-inline-start:auto;opacity:.45;font-size:22px;line-height:1}
+@media (prefers-reduced-motion:reduce){main,#settings.modal,#pick404,#link404,.lv > b,.lv input::-webkit-slider-thumb{animation:none!important}#intro404{animation-duration:.01s}#intro404 *{animation:none}}
+</style>
+<script>
+(() => {
+  const menu = document.querySelector('#settings .win > div');
+  menu.classList.add('menu404');
+  const icons = { 'الأسلوب': '🎨', 'معلومات الحساب': '👤', 'ربط مع جهاز ثاني': '🔗', 'ادخل لجهاز ثاني': '📲', 'المبرمج أو الشات': '🔀' };
+  for (const b of menu.querySelectorAll('button')) b.dataset.e = icons[b.textContent.trim()] || '⚙️';
 })();
 </script>
 <script src="calls.js?v=9"></script>
