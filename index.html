@@ -4050,7 +4050,7 @@ r.setAnimationLoop(() => { orbit.update(); r.render(scene, camera); });
   const box = codeBox;
   codeBox = (lang, code, done) => {
     const el = box(lang, code, done);
-    if (done && lang === 'model3d') {
+    if (done && (lang === 'model3d' || (/^(js|javascript)?$/i.test(lang) && /\brbox\(|\bmat\(['"]#/.test(code)))) {
       const f = document.createElement('iframe'), state = document.createElement('p');
       f.sandbox = 'allow-scripts allow-downloads';
       f.style.cssText = 'width:100%;height:min(420px,65vh);border:0;border-radius:12px';
@@ -4061,6 +4061,16 @@ r.setAnimationLoop(() => { orbit.update(); r.render(scene, camera); });
         $('text').value = 'صلح كود المجسم، طلع هالخطأ: ' + e.data.error404.slice(0, 300);
       });
       el.querySelector('pre').hidden = true;
+      const show = button(el.querySelector('.bar'), 'play', 'معاينة 3D', () => {
+        const over = document.createElement('div'), view = document.createElement('iframe'), shut = document.createElement('button');
+        over.style.cssText = 'position:fixed;inset:0;z-index:60;background:#e9eeec;display:flex;flex-direction:column';
+        view.sandbox = 'allow-scripts allow-downloads'; view.srcdoc = page(code);
+        view.style.cssText = 'flex:1;width:100%;border:0';
+        shut.type = 'button'; shut.textContent = 'إغلاق المعاينة'; shut.style.cssText = 'margin:8px;padding:10px';
+        shut.onclick = () => over.remove();
+        over.append(shut, view); document.body.append(over);
+      });
+      show.title = 'معاينة المجسم بملء الشاشة';
       el.append(f, state);
     }
     return el;
