@@ -194,7 +194,7 @@ const load = (k, d) => { try { return cache[k] ?? JSON.parse(localStorage.getIte
 const full = () => msg('ما قدرت أحفظ، الذاكرة ممتلئة');
 const store = (k, v) => {
   const text = JSON.stringify(v);
-  const local = () => { try { localStorage.setItem(k, text); } catch { full(); } };
+  const local = () => { try { localStorage.setItem(k, text); } catch { if (k.startsWith('404chats:')) full(); } };
   if (!k.startsWith('404chats:')) return local();
   cache[k] = v;
   idbRun('readwrite', o => o.put(text, k)).then(() => localStorage.removeItem(k), local);
@@ -1606,7 +1606,7 @@ addEventListener('message', async e => {
       if (preview) {
         const f = document.createElement('iframe'), dt = code.match(/^\s*<!doctype[^>]*>/i)?.[0] || '';
         f.sandbox = 'allow-scripts allow-downloads';
-        f.srcdoc = dt + (window.previewTag || '') + code.slice(dt.length) + SHOT;
+        f.srcdoc = dt + (window.previewTag || '') + window.showErrors + code.slice(dt.length) + SHOT;
         shotFrame = f;
         box.append(f);
       } else { const p = document.createElement('pre'); p.textContent = code; box.append(p); }
@@ -4144,6 +4144,22 @@ r.setAnimationLoop(() => { orbit.update(); r.render(scene, camera); });
     return plain(url, options);
   };
 })();
+</script>
+<script>
+/* أخطاء اللعبة تطلع فوق المعاينة بدل الشاشة البيضاء */
+window.showErrors = '<script>(' + (() => {
+  const show = text => {
+    let box = document.getElementById('err404box');
+    if (!box) {
+      box = document.createElement('pre'); box.id = 'err404box'; box.dir = 'ltr';
+      box.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;margin:0;padding:10px;background:#7a1020;color:#fff;font:13px monospace;white-space:pre-wrap;max-height:40vh;overflow:auto';
+      document.documentElement.append(box);
+    }
+    box.textContent += text + '\n';
+  };
+  addEventListener('error', e => show(e.message ? e.message + ' (line ' + e.lineno + ')' : 'Failed to load: ' + (e.target?.src || e.target?.href || '')), true);
+  addEventListener('unhandledrejection', e => show(String(e.reason)));
+}) + ')()<\/script>';
 </script>
 </body>
 </html>
