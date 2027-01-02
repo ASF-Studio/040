@@ -3894,7 +3894,7 @@ body.dark .menu404 .ico{color:#4fd6a0}
   codeBox = (lang, code, done) => {
     const el = box(lang, code, done);
     if (done && /^\s*import bpy/m.test(code)) {
-      const b = button(el.querySelector('.bar'), 'file', 'تحميل لـ Blender', () => {
+      const b = button(el, 'file', 'تحميل لـ Blender', () => {
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([code], { type: 'text/x-python' }));
         a.download = '404_blender.py';
@@ -3902,7 +3902,8 @@ body.dark .menu404 .ico{color:#4fd6a0}
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       });
       b.title = 'افتحه في Blender من تبويب Scripting';
-      const bar = el.querySelector('.bar'), state = document.createElement('span');
+      b.className = 'file';
+      const state = document.createElement('span');
       const go = async () => {
         const token = localStorage.getItem('404blender');
         if (!token) { state.textContent = 'اربط Blender من الإعدادات'; return; }
@@ -3914,8 +3915,8 @@ body.dark .menu404 .ico{color:#4fd6a0}
           if (!data.ok) $('text').value = 'صلح سكربت بلندر، طلع هالخطأ: ' + data.error;
         } catch { state.textContent = 'ما قدرت أوصل لـ Blender، تأكد إن الإضافة شغالة'; }
       };
-      button(bar, 'play', 'نفذ في Blender', go);
-      bar.append(state);
+      button(el, 'play', 'نفذ في Blender', go).className = 'file';
+      el.append(state);
       if (window.blenderPending) { window.blenderPending = false; go(); }
     }
     return el;
@@ -4051,27 +4052,25 @@ r.setAnimationLoop(() => { orbit.update(); r.render(scene, camera); });
   codeBox = (lang, code, done) => {
     const el = box(lang, code, done);
     if (done && (lang === 'model3d' || (/^(js|javascript)?$/i.test(lang) && /\brbox\(|\bmat\(['"]#/.test(code)))) {
-      const f = document.createElement('iframe'), state = document.createElement('p');
-      f.sandbox = 'allow-scripts allow-downloads';
-      f.style.cssText = 'width:100%;height:min(420px,65vh);border:0;border-radius:12px';
-      f.srcdoc = page(code);
-      addEventListener('message', e => {
-        if (e.source !== f.contentWindow || !e.data?.error404) return;
-        state.textContent = 'طلع خطأ بالمجسم، اضغط إرسال عشان يصلحه';
-        $('text').value = 'صلح كود المجسم، طلع هالخطأ: ' + e.data.error404.slice(0, 300);
-      });
-      el.querySelector('pre').hidden = true;
-      const show = button(el.querySelector('.bar'), 'play', 'معاينة 3D', () => {
+      const state = document.createElement('p');
+      const show = button(el, 'play', 'معاينة 3D', () => {
         const over = document.createElement('div'), view = document.createElement('iframe'), shut = document.createElement('button');
         over.style.cssText = 'position:fixed;inset:0;z-index:60;background:#e9eeec;display:flex;flex-direction:column';
         view.sandbox = 'allow-scripts allow-downloads'; view.srcdoc = page(code);
         view.style.cssText = 'flex:1;width:100%;border:0';
         shut.type = 'button'; shut.textContent = 'إغلاق المعاينة'; shut.style.cssText = 'margin:8px;padding:10px';
-        shut.onclick = () => over.remove();
+        const onError = e => {
+          if (e.source !== view.contentWindow || !e.data?.error404) return;
+          state.textContent = 'طلع خطأ بالمجسم، أغلق المعاينة واضغط إرسال عشان يصلحه';
+          $('text').value = 'صلح كود المجسم، طلع هالخطأ: ' + e.data.error404.slice(0, 300);
+          shut.textContent = 'فيه خطأ بالمجسم، أغلق المعاينة';
+        };
+        addEventListener('message', onError);
+        shut.onclick = () => { removeEventListener('message', onError); over.remove(); };
         over.append(shut, view); document.body.append(over);
       });
-      show.title = 'معاينة المجسم بملء الشاشة';
-      el.append(f, state);
+      show.className = 'file';
+      el.append(state);
     }
     return el;
   };
