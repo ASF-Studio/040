@@ -185,8 +185,29 @@ $('fav').href = 'data:image/svg+xml,' + encodeURIComponent(FACE);
 const URL_DB = 'https://rtftjolqjubpnzcipycu.supabase.co', KEY = 'sb_publishable_7vofcCAv4iigc7QJonSSsw_KT6z-BQz';
 const db = window.supabase.createClient(URL_DB, KEY);
 const msg = t => $('msg').textContent = t;
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { msg('ما قدرت أحفظ، الذاكرة ممتلئة'); } };
+/* المحادثات تنحفظ في IndexedDB لأن مساحة localStorage صغيرة وتمتلئ مع أكواد الألعاب */
+const cache = {};
+const idb = new Promise((ok, no) => { const r = indexedDB.open('404store', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+idb.catch(() => {});
+const idbRun = async (mode, run) => { const d = await idb; return new Promise((ok, no) => { const t = d.transaction('kv', mode), q = run(t.objectStore('kv')); t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error); }); };
+const load = (k, d) => { try { return cache[k] ?? JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const full = () => msg('ما قدرت أحفظ، الذاكرة ممتلئة');
+const store = (k, v) => {
+  const text = JSON.stringify(v);
+  const local = () => { try { localStorage.setItem(k, text); } catch { full(); } };
+  if (!k.startsWith('404chats:')) return local();
+  cache[k] = v;
+  idbRun('readwrite', o => o.put(text, k)).then(() => localStorage.removeItem(k), local);
+};
+const loadBig = async k => {
+  try {
+    const text = await idbRun('readonly', o => o.get(k));
+    if (text) return (cache[k] = JSON.parse(text));
+    const old = load(k, null);
+    if (old) store(k, old);
+  } catch {}
+  return null;
+};
 const KINDS = { robot: 'روبوت', human: 'إنسان' };
 const TONES = { 'حنون': 'دافي ولطيف ومشجع', 'صريح': 'مباشر بدون مجاملة', 'غاضب': 'معصّب بشكل تمثيلي خفيف بدون سب ولا إهانة', 'مرح': 'خفيف دم', 'هادئ': 'هادي ومتأني', 'رسمي': 'محترم ومؤدب بدون مزح', 'محفّز': 'حماسي يدفع للإنجاز' };
 let history = [], pending = [], queue = Promise.resolve(), imageTurns = 0, lastImage = '', busy = false, chatId = 0, current, rec, speaking;
@@ -211,6 +232,7 @@ db.auth.onAuthStateChange((e, s) => {
   $('settings').hidden = true;
   $('account').textContent = s?.user.email || 'زائر';
   chats = uid ? load('404chats:' + uid, []) : [];
+  if (uid) loadBig('404chats:' + uid).then(saved => { if (saved && uid === id) { chats = saved; paintChats(); } });
   persona = (uid && load('404persona:' + uid, null)) || { kind: 'robot', tone: 'حنون' };
   paintSettings(); paintChats();
   nickname = cleanName(s?.user.user_metadata?.nickname);
