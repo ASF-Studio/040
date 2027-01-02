@@ -3973,7 +3973,7 @@ body.dark .menu404 .ico{color:#4fd6a0}
 <script>
 /* مجسمات 3D داخل الشات بدون أي برنامج */
 (() => {
-  const ASK = /مجسم|3d|ثلاثي|ثلاثية|ثري ?دي/i, OTHER = /لعبة|لعبه|العاب|ألعاب|موقع|تطبيق|صفحة|متجر|بلندر|blender/i;
+  const ASK = /مجسم|موديل|3d|ثلاثي|ثلاثية|ثري ?دي/i, OTHER = /لعبة|لعبه|العاب|ألعاب|موقع|تطبيق|صفحة|متجر|بلندر|blender/i;
   window.is3D = messages => {
     const last = messages.at(-1)?.content || '';
     if (!['high', 'max'].includes(window.getLv?.()) || OTHER.test(last)) return false;
@@ -4053,7 +4053,18 @@ r.setAnimationLoop(() => { orbit.update(); r.render(scene, camera); });
     const el = box(lang, code, done);
     if (done && (lang === 'model3d' || (/^(js|javascript)?$/i.test(lang) && /\brbox\(|\bmat\(['"]#/.test(code)))) {
       const state = document.createElement('p');
-      const show = button(el, 'play', 'معاينة 3D', () => {
+      const wrap = document.createElement('div'), live = document.createElement('iframe');
+      live.sandbox = 'allow-scripts allow-downloads'; live.srcdoc = page(code);
+      live.style.cssText = 'display:block;width:100%;height:min(460px,65vh);border:0;border-radius:12px';
+      wrap.append(live);
+      const card = el.querySelector(':scope > .file'); if (card) card.style.display = 'none';
+      addEventListener('message', e => {
+        if (e.source !== live.contentWindow || !e.data?.error404) return;
+        state.textContent = 'طلع خطأ بالمجسم، اضغط إرسال عشان يصلحه';
+        $('text').value = 'صلح كود المجسم، طلع هالخطأ: ' + e.data.error404.slice(0, 300);
+      });
+      el.append(wrap);
+      const show = button(el, 'play', 'تكبير المجسم', () => {
         const over = document.createElement('div'), view = document.createElement('iframe'), shut = document.createElement('button');
         over.style.cssText = 'position:fixed;inset:0;z-index:60;background:#e9eeec;display:flex;flex-direction:column';
         view.sandbox = 'allow-scripts allow-downloads'; view.srcdoc = page(code);
@@ -4073,6 +4084,42 @@ r.setAnimationLoop(() => { orbit.update(); r.render(scene, camera); });
       el.append(state);
     }
     return el;
+  };
+})();
+</script>
+<script>
+/* ألعاب 3D بمستوى أعلى (عالي وخرافي) */
+(() => {
+  const GAME = /لعبة|لعبه|العاب|ألعاب/, FLAT = /2d|ثنائي|بعدين/i, EDIT = /كبر|صغر|غير|غيّر|ضيف|أضف|زيد|شيل|عدل|خل|حسن|صلح|طور/;
+  const RULES = `[جودة ألعاب 3D: اللعبة ملف HTML واحد كامل بـ three.js r128 (بدون CapsuleGeometry) من cdnjs.
+- كل شخصية وعنصر مجسم مفصل من أجزاء كثيرة بدالة مستقلة ترجع Group، مو مكعب واحد. استخدم LatheGeometry و ExtrudeGeometry و TubeGeometry وخامات MeshStandardMaterial ونقوش CanvasTexture.
+- حركة للأطراف والعجلات، وانتقالات ناعمة، وكاميرا تتبع اللاعب.
+- إضاءة وظلال ناعمة و sRGB و ACESFilmic وضباب وسماء متدرجة.
+- فيزياء وتصادم صحيح، ومراحل تتدرج صعوبتها، ونقاط، وشاشة بداية ونهاية، وأصوات WebAudio ومؤثرات جزيئات.
+- تحكم كيبورد ولمس، وأداء سلس بإعادة استخدام الأشكال والخامات. بدون ملفات أو صور خارجية.
+- عند التطوير لا تحذف ميزة موجودة.]`;
+  let on = false;
+  const chain = send;
+  send = async () => {
+    const q = $('text').value.trim();
+    if (q) {
+      const last = history.findLast(m => m.role === 'assistant')?.content || '';
+      on = ['high', 'max'].includes(window.getLv?.()) && !FLAT.test(q) && (GAME.test(q) || (last.includes('THREE.') && last.includes('```html') && EDIT.test(q)));
+    }
+    return chain();
+  };
+  const plain = window.fetch.bind(window);
+  window.fetch = (url, options) => {
+    if (on && String(url).includes('/functions/v1/call404') && typeof options?.body === 'string') {
+      try {
+        const body = JSON.parse(options.body), last = body.messages?.at(-1);
+        if (!body.research && typeof last?.content === 'string') {
+          last.content = RULES + '\n' + last.content;
+          options = { ...options, body: JSON.stringify(body) };
+        }
+      } catch {}
+    }
+    return plain(url, options);
   };
 })();
 </script>
